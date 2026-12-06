@@ -254,7 +254,7 @@ function now(){const p={};for(const x of new Intl.DateTimeFormat('en-GB',{timeZo
 const fmtH=h=>String(h%24).padStart(2,'0')+':00';
 const ago=ms=>{const m=Math.round((Date.now()-ms)/60000);return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':Math.round(m/1440)+' d ago'};
 const key=id=>'d'+id[0]+'-h'+id[1];
-const S={live:{},slots:{},reqs:[],np:null,day:now().day,sDay:now().day,bookAt:null,staffKey:'',loaded:false};
+const S={live:{},slots:{},reqs:[],np:null,live$:false,day:now().day,sDay:now().day,bookAt:null,staffKey:'',loaded:false};
 try{S.staffKey=sessionStorage.getItem('bhfm-staff')||''}catch(_){}
 $('tzNote').textContent='Times are station time ('+TZ.replace('_',' ')+'). Hours with no show are BestHitsFM Non-Stop.';
 $('eq').innerHTML=Array.from({length:28},(_,i)=>`<span style="--d:${(-(i*0.37)%1.1).toFixed(2)}s;--h:${30+((i*53)%70)}%"></span>`).join('');
@@ -363,7 +363,23 @@ load();setInterval(load,15000);
 async function loadNP(){
   try{const r=await fetch(AZ+'/api/nowplaying/'+STATION,{cache:'no-store'});if(r.ok){S.np=await r.json();renderHero()}}catch(_){}
 }
-loadNP();setInterval(loadNP,15000);
+loadNP();setInterval(()=>{if(!S.live$)loadNP()},15000); // backup check, only while the instant feed is down
+
+// Instant updates: AzuraCast pushes every song change down this connection the moment it happens.
+function liveFeed(){
+  if(!window.EventSource)return;
+  const sub=encodeURIComponent(JSON.stringify({subs:{['station:'+STATION]:{recover:true}}}));
+  const es=new EventSource(AZ+'/api/live/nowplaying/sse?cf_connect='+sub);
+  const take=d=>{const np=d&&d.data&&d.data.np;if(np){S.np=np;renderHero()}};
+  es.onopen=()=>{S.live$=true};
+  es.onmessage=e=>{
+    let m;try{m=JSON.parse(e.data)}catch(_){return}
+    if(m.connect){S.live$=true;const ch=m.connect.subs&&m.connect.subs['station:'+STATION];(ch&&ch.publications||[]).forEach(p=>take(p))}
+    else if(m.pub)take(m.pub);
+  };
+  es.onerror=()=>{S.live$=false;if(es.readyState===2)setTimeout(liveFeed,10000)}; // the browser retries by itself unless closed
+}
+liveFeed();
 
 const radio=$('radio'),PLAY='M8 5v14l11-7z',PAUSE='M7 5h4v14H7zm6 0h4v14h-4z';
 radio.volume=+$('vol').value;
