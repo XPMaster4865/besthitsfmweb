@@ -77,6 +77,12 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .wall li{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 14px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
 .wall .s{font-weight:700}.wall .f{color:var(--mute);font-size:14px}
 .wall .played{opacity:.6}.wall .played .s::after{content:' · played';font-weight:600;color:var(--mag)}
+.seg{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:8px}
+.seg legend{font-weight:600;font-size:15px;margin-bottom:6px;padding:0}
+.seg label{display:flex;align-items:center;gap:8px;min-height:44px;padding:8px 16px;border:1px solid var(--line);border-radius:999px;cursor:pointer;background:var(--bg)}
+.seg input{width:18px;height:18px;min-height:0;margin:0;accent-color:#6A12C9}
+.seg label:has(input:checked){border-color:var(--btn);background:var(--btn);color:#fff}
+.seg label:has(input:focus-visible){outline:3px solid #E06BFF;outline-offset:2px}
 .staffbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .hours{list-style:none;margin:0;padding:0}
 .hours li{display:grid;grid-template-columns:6em minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
@@ -130,23 +136,29 @@ footer .slogan{margin:0;font-size:20px}
 <p id="sotwNote">Every week our presenters pick one track to champion. Check back soon.</p>
 </article>
 <article class="card" id="requests">
-<h2>Request a song</h2>
+<h2>Requests &amp; shout-outs</h2>
 <p class="note" style="margin:8px 0 18px">Send it in and the presenter on air will see it straight away.</p>
 <form id="reqForm">
-<div class="row">
-<label>Song title<input id="rqSong" required maxlength="100" autocomplete="off"></label>
-<label>Artist<input id="rqArtist" required maxlength="100" autocomplete="off"></label>
+<fieldset class="seg"><legend>What are you sending?</legend>
+<label><input type="radio" name="rqType" value="song" checked>Song request</label>
+<label><input type="radio" name="rqType" value="shoutout">Shout-out</label>
+</fieldset>
+<div class="row" id="songFields">
+<label>Song title<input id="rqSong" maxlength="100" autocomplete="off"></label>
+<label>Artist<input id="rqArtist" maxlength="100" autocomplete="off"></label>
 </div>
-<label>Your name (optional)<input id="rqName" maxlength="40" autocomplete="given-name"></label>
-<label>Shout-out or message (optional)<textarea id="rqMsg" maxlength="240"></textarea></label>
-<div class="staffbar"><button type="submit" id="rqBtn">Send request</button><p class="msg" id="rqOut" role="status"></p></div>
+<label>Your name<input id="rqName" required maxlength="40" autocomplete="given-name"></label>
+<label><span id="rqMsgLbl">Message for the presenter (optional)</span><textarea id="rqMsg" maxlength="240"></textarea></label>
+<div class="staffbar"><button type="submit" id="rqBtn">Send song request</button><p class="msg" id="rqOut" role="status"></p></div>
 </form>
 </article>
 </div></section>
 
 <section class="band" style="padding-top:0"><div class="wrap">
-<h2>Latest requests</h2>
-<ul class="wall" id="wall"><li class="empty">No requests yet. Be the first!</li></ul>
+<div class="grid2">
+<div><h2>Latest song requests</h2><ul class="wall" id="wallSong"></ul></div>
+<div><h2>Latest shout-outs</h2><ul class="wall" id="wallShout"></ul></div>
+</div>
 </div></section>
 
 <section class="band" id="schedule"><div class="wrap">
@@ -189,8 +201,10 @@ footer .slogan{margin:0;font-size:20px}
 <ul class="hours" id="hours"></ul>
 </div></section>
 <section class="band" style="padding-top:0"><div class="wrap">
-<h2>Request queue</h2>
-<ul class="wall" id="queue"><li class="empty">No requests yet.</li></ul>
+<div class="grid2" id="queue">
+<div><h2>Song request queue</h2><ul class="wall" id="queueSong"></ul></div>
+<div><h2>Shout-out queue</h2><ul class="wall" id="queueShout"></ul></div>
+</div>
 </div></section>
 </div>
 </main>
@@ -260,13 +274,17 @@ function renderSched(){
 }
 function reqItem(r,staff){
   const who=r.name?'from '+esc(r.name):'anonymous';
-  const id=String(Number(r.id));
-  return `<li class="${r.status==='played'?'played':''}"><div><div class="s">${esc(r.song)} — ${esc(r.artist)}</div>${r.msg?`<div>${esc(r.msg)}</div>`:''}<div class="f">${who} · ${ago(+r.created_at)}</div></div>${staff?`<div class="acts">${r.status==='played'?'':`<button class="ghost" data-play="${id}">Mark played</button>`}<button class="ghost" data-del="${id}">Remove</button></div>`:''}</li>`;
+  const id=String(Number(r.id)),shout=r.type==='shoutout';
+  const head=shout?`<div class="s">${esc(r.msg)}</div>`:`<div class="s">${esc(r.song)} — ${esc(r.artist)}</div>${r.msg?`<div>${esc(r.msg)}</div>`:''}`;
+  return `<li class="${r.status==='played'?'played':''}"><div>${head}<div class="f">${who} · ${ago(+r.created_at)}</div></div>${staff?`<div class="acts">${r.status==='played'?'':`<button class="ghost" data-play="${id}">${shout?'Mark read out':'Mark played'}</button>`}<button class="ghost" data-del="${id}">Remove</button></div>`:''}</li>`;
 }
+function fill(el,list,staff,empty){el.innerHTML=list.length?list.map(r=>reqItem(r,staff)).join(''):`<li class="empty">${empty}</li>`}
 function renderReqs(){
-  const pub=S.reqs.slice(0,8);
-  $('wall').innerHTML=pub.length?pub.map(r=>reqItem(r,false)).join(''):'<li class="empty">No requests yet. Be the first!</li>';
-  $('queue').innerHTML=S.reqs.length?S.reqs.map(r=>reqItem(r,true)).join(''):'<li class="empty">No requests yet.</li>';
+  const songs=S.reqs.filter(r=>r.type!=='shoutout'),shouts=S.reqs.filter(r=>r.type==='shoutout');
+  fill($('wallSong'),songs.slice(0,6),false,'No song requests yet. Be the first!');
+  fill($('wallShout'),shouts.slice(0,6),false,'No shout-outs yet. Send one!');
+  fill($('queueSong'),songs,true,'No song requests yet.');
+  fill($('queueShout'),shouts,true,'No shout-outs yet.');
 }
 function renderHours(){
   dayTabs($('sDays'),S.sDay,d=>{S.sDay=d;S.bookAt=null;renderHours()});
@@ -308,12 +326,23 @@ load();setInterval(load,15000);
 
 if(S.staffKey)api('staff/check',{method:'POST'}).then(()=>staffOn(true)).catch(()=>{S.staffKey='';try{sessionStorage.removeItem('bhfm-staff')}catch(_){}});
 
+const rqType=()=>($('reqForm').querySelector('input[name=rqType]:checked')||{}).value||'song';
+function setType(){
+  const shout=rqType()==='shoutout';
+  $('songFields').hidden=shout;$('rqSong').required=!shout;$('rqArtist').required=!shout;$('rqMsg').required=shout;
+  $('rqMsgLbl').textContent=shout?'Your shout-out':'Message for the presenter (optional)';
+  $('rqBtn').textContent=shout?'Send shout-out':'Send song request';$('rqOut').textContent='';
+}
+$('reqForm').addEventListener('change',e=>{if(e.target.name==='rqType')setType()});
+setType();
 $('reqForm').addEventListener('submit',async e=>{
-  e.preventDefault();const out=$('rqOut');
-  const body={song:$('rqSong').value.trim(),artist:$('rqArtist').value.trim(),name:$('rqName').value.trim(),msg:$('rqMsg').value.trim()};
-  if(!body.song||!body.artist){out.textContent='Add the song and the artist.';return}
+  e.preventDefault();const out=$('rqOut'),type=rqType();
+  const body={type,song:$('rqSong').value.trim(),artist:$('rqArtist').value.trim(),name:$('rqName').value.trim(),msg:$('rqMsg').value.trim()};
+  if(!body.name){out.textContent='Add your name.';return}
+  if(type==='song'&&(!body.song||!body.artist)){out.textContent='Add the song and the artist.';return}
+  if(type==='shoutout'&&!body.msg){out.textContent='Write your shout-out.';return}
   $('rqBtn').disabled=true;
-  try{await api('requests',{method:'POST',body});out.textContent='Request sent. Keep listening!';['rqSong','rqArtist','rqMsg'].forEach(i=>$(i).value='');load()}
+  try{await api('requests',{method:'POST',body});out.textContent=type==='shoutout'?'Shout-out sent. Listen out for it!':'Request sent. Keep listening!';['rqSong','rqArtist','rqMsg'].forEach(i=>$(i).value='');load()}
   catch(err){out.textContent=err.message}
   $('rqBtn').disabled=false;
 });

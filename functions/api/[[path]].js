@@ -32,7 +32,7 @@ async function getState(env) {
   const [live, slots, reqs] = await env.DB.batch([
     env.DB.prepare('SELECT k, v FROM live'),
     env.DB.prepare('SELECT day, hour, show, host FROM slots ORDER BY day, hour'),
-    env.DB.prepare('SELECT id, song, artist, name, msg, status, created_at FROM requests ORDER BY created_at DESC LIMIT 50'),
+    env.DB.prepare('SELECT id, type, song, artist, name, msg, status, created_at FROM requests ORDER BY created_at DESC LIMIT 50'),
   ]);
   const l = {};
   for (const r of live.results) l[r.k] = r.v;
@@ -50,14 +50,19 @@ export async function onRequest({ request, env, params }) {
 
     if (path === 'requests' && method === 'POST') {
       const b = await readBody(request);
-      const song = clean(b.song, 100), artist = clean(b.artist, 100);
-      if (!song || !artist) return json({ error: 'Add the song and the artist.' }, 400);
+      const type = b.type === 'shoutout' ? 'shoutout' : 'song';
+      const name = clean(b.name, 40), msg = clean(b.msg, 240);
+      const song = type === 'song' ? clean(b.song, 100) : '';
+      const artist = type === 'song' ? clean(b.artist, 100) : '';
+      if (!name) return json({ error: 'Add your name.' }, 400);
+      if (type === 'song' && (!song || !artist)) return json({ error: 'Add the song and the artist.' }, 400);
+      if (type === 'shoutout' && !msg) return json({ error: 'Write your shout-out.' }, 400);
       const ip = await sha256((request.headers.get('cf-connecting-ip') || 'unknown') + ':bhfm');
       const recent = await env.DB.prepare('SELECT COUNT(*) AS n FROM requests WHERE ip = ? AND created_at > ?')
         .bind(ip, Date.now() - 60_000).first();
       if (recent && recent.n > 0) return json({ error: 'Thanks! Please wait a minute before sending another.' }, 429);
-      await env.DB.prepare('INSERT INTO requests (song, artist, name, msg, status, created_at, ip) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .bind(song, artist, clean(b.name, 40), clean(b.msg, 240), 'new', Date.now(), ip).run();
+      await env.DB.prepare('INSERT INTO requests (type, song, artist, name, msg, status, created_at, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(type, song, artist, name, msg, 'new', Date.now(), ip).run();
       // keep the table small: only the newest 500 requests
       await env.DB.prepare('DELETE FROM requests WHERE id NOT IN (SELECT id FROM requests ORDER BY created_at DESC LIMIT 500)').run();
       return json({ ok: true }, 201);
