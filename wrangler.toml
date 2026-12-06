@@ -1,0 +1,8 @@
+name = "besthitsfmweb"
+pages_build_output_dir = "public"
+compatibility_date = "2026-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "besthitsfm-db"
+database_id = "84f140c2-e998-4e76-aa25-ba4f8bd59a50"

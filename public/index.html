@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BestHitsFM</title>
+<meta name="description" content="BestHitsFM — Your Music • Your Community • Your Station. See who's on air, request a song and check the schedule.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Exo+2:ital,wght@0,400;0,600;0,700;1,900&family=Permanent+Marker&display=swap" rel="stylesheet">
+<style>
+/* VOICE: loud, late-night, local radio; friendly not corporate
+   IDEA: the studio's on-air desk: a lit ON AIR panel and a running log
+   PICTURE: big neon equalizer under the track now playing, bouncing live
+   COLOUR and TYPE: the station's brand: night violet, purple, neon magenta; Exo 2 italic black + Permanent Marker slogan
+   LAYOUT: night hero band, then song of the week + requests, schedule as hanging times, staff desk behind #staff */
+:root{color-scheme:light dark;--bg:light-dark(#F6F0FF,#0B0614);--panel:light-dark(#FFFFFF,#160A28);--ink:light-dark(#1A0833,#F3ECFF);--mute:light-dark(#5B4B78,#B9A8D6);--line:light-dark(#E2D6F7,#2C1A4A);--pur:light-dark(#6A12C9,#B98AFF);--mag:light-dark(#9A0FC2,#E06BFF);--btn:#6A12C9}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 'Exo 2',system-ui,sans-serif;overflow-x:clip}
+html{scroll-padding-top:80px}
+h1,h2,h3{font-weight:900;font-style:italic;line-height:1.05;margin:0;text-wrap:balance}
+h2{font-size:clamp(28px,4vw,40px)}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.top{position:sticky;top:0;z-index:5;background:#0B0614;color:#F3ECFF;border-bottom:1px solid #2C1A4A}
+.top .wrap{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:10px max(5vw,16px)}
+.brand{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none;font-weight:900;font-style:italic;font-size:26px;letter-spacing:-.5px}
+.brand b{color:#E06BFF}
+nav{display:flex;flex-wrap:wrap;gap:4px;margin-left:auto}
+nav a{color:#E9DDFF;text-decoration:none;padding:10px 12px;border-radius:8px;font-weight:600;min-height:44px;display:inline-flex;align-items:center}
+nav a:hover,nav a[aria-current=page]{background:#2A0B4D;color:#fff}
+a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #E06BFF;outline-offset:2px}
+.hero{background:radial-gradient(ellipse at 70% 30%,#3A0F6B 0%,#0B0614 65%);color:#F3ECFF}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:clamp(24px,4vw,56px);align-items:center}
+.onair{display:inline-flex;align-items:center;gap:8px;border:2px solid #E06BFF;color:#fff;border-radius:8px;padding:4px 12px;font-weight:700;box-shadow:0 0 14px #D63BFF88}
+.onair i{width:10px;height:10px;border-radius:50%;background:#FF4FD8;box-shadow:0 0 8px #FF4FD8}
+.show{font-size:clamp(36px,5.5vw,52px);margin:18px 0 8px;text-shadow:0 0 18px #B14DFF99}
+.host{font-size:20px;color:#E9DDFF}.host b{color:#fff}
+.when{color:#B9A8D6;margin-top:4px}
+.slogan{font-family:'Permanent Marker',cursive;font-size:22px;margin-top:28px;color:#fff}.slogan span{color:#E06BFF}
+.deck{background:#160A28;border:1px solid #3A1F63;border-radius:18px;padding:clamp(18px,3vw,32px);box-shadow:0 0 40px #8B2CFF33}
+.lbl{font-size:14px;font-weight:700;color:#B9A8D6}
+.eq{display:flex;align-items:flex-end;gap:5px;height:150px;margin:14px 0 18px}
+.eq span{flex:1;border-radius:4px 4px 0 0;background:linear-gradient(#FF4FD8,#8B2CFF);height:40%;animation:bounce 1.1s ease-in-out infinite alternate;animation-delay:var(--d);box-shadow:0 0 10px #B14DFF66}
+.eq.idle span{animation:none;height:8%}
+@keyframes bounce{0%{height:12%}100%{height:var(--h)}}
+@media (prefers-reduced-motion:reduce){.eq span{animation:none;height:var(--h)}}
+.song{font-size:clamp(26px,3.5vw,36px);font-weight:900;font-style:italic;line-height:1.1;color:#fff}
+.artist{font-size:19px;color:#E9DDFF}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:24px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:clamp(20px,3vw,32px)}
+.sotw .t{font-size:clamp(28px,4vw,40px);font-weight:900;font-style:italic;line-height:1.05;color:var(--pur);margin:14px 0 4px}
+.sotw .a{font-size:20px;font-weight:600}
+.sotw p{color:var(--mute);margin:14px 0 0;max-width:60ch}
+.medal{width:64px;height:64px;float:right;margin-left:16px}
+form{display:grid;gap:14px}
+label{font-weight:600;font-size:15px;display:grid;gap:6px}
+input,textarea,select{font:16px 'Exo 2',system-ui,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:11px 12px;min-height:44px;width:100%}
+textarea{min-height:80px;resize:vertical}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:14px}
+button{font:700 16px 'Exo 2',system-ui,sans-serif;min-height:44px;padding:10px 18px;border-radius:10px;border:0;background:var(--btn);color:#fff;cursor:pointer}
+button:hover{background:#560FA6}
+button.ghost{background:transparent;color:var(--pur);border:1px solid var(--line)}
+button.ghost:hover{background:var(--line)}
+button:disabled{opacity:.5;cursor:not-allowed}
+.note{font-size:14px;color:var(--mute);margin:0}
+.msg{font-weight:600;color:var(--mag);min-height:1.5em;margin:0}
+.days{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;margin:18px 0}
+.days button{flex:none;background:var(--panel);color:var(--ink);border:1px solid var(--line)}
+.days button[aria-pressed=true]{background:var(--btn);color:#fff;border-color:var(--btn)}
+.sched{list-style:none;margin:0;padding:0}
+.sched li{display:grid;grid-template-columns:8em minmax(0,1fr);gap:16px;padding:16px 0;border-top:1px solid var(--line);align-items:baseline}
+.sched .tm{font-weight:900;font-style:italic;font-size:22px;color:var(--pur);white-space:nowrap}
+.sched .sh{font-size:20px;font-weight:700}.sched .hs{color:var(--mute)}
+.sched li.now .sh::after{content:'On air';margin-left:10px;font-size:13px;font-weight:700;color:#fff;background:#9A0FC2;border-radius:6px;padding:2px 8px;vertical-align:middle}
+.wall{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:10px}
+.wall li{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 14px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.wall .s{font-weight:700}.wall .f{color:var(--mute);font-size:14px}
+.wall .played{opacity:.6}.wall .played .s::after{content:' · played';font-weight:600;color:var(--mag)}
+.staffbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.hours{list-style:none;margin:0;padding:0}
+.hours li{display:grid;grid-template-columns:6em minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.hours .tm{font-weight:700;white-space:nowrap}
+.hours .free{color:var(--mute)}
+.hours form{grid-column:1/-1;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:14px}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.empty{color:var(--mute);padding:16px 0}
+footer{background:#0B0614;color:#B9A8D6}
+footer .wrap{display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:center}
+footer .slogan{margin:0;font-size:20px}
+[hidden]{display:none!important}
+@media(max-width:760px){.hero .wrap{grid-template-columns:minmax(0,1fr)}.eq{height:110px}}
+@media(max-width:600px){.sched li{grid-template-columns:minmax(0,1fr);gap:2px}.hours li{grid-template-columns:5em minmax(0,1fr)}.hours li>.acts{grid-column:1/-1}nav{margin-left:0}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+<a class="brand" href="#listen" aria-label="BestHitsFM home">
+<svg width="48" height="36" viewBox="0 0 160 120" aria-hidden="true"><circle cx="60" cy="60" r="52" fill="#8B2CFF" stroke="#E9DDFF" stroke-width="4"/><g fill="#fff"><rect x="30" y="49" width="8" height="22" rx="4"/><rect x="43" y="38" width="8" height="44" rx="4"/><rect x="56" y="30" width="8" height="60" rx="4"/><rect x="69" y="42" width="8" height="36" rx="4"/><rect x="82" y="51" width="8" height="18" rx="4"/></g><g fill="none" stroke="#E06BFF" stroke-width="9" stroke-linecap="round"><path d="M122 38A30 30 0 0 1 122 82"/><path d="M136 24A48 48 0 0 1 136 96"/></g></svg>
+<span>BestHits<b>FM</b></span></a>
+<nav aria-label="Main">
+<a href="#listen">On air</a><a href="#song-of-the-week">Song of the week</a><a href="#requests">Requests</a><a href="#schedule">Schedule</a><a href="#staff">Staff</a>
+</nav>
+</div></header>
+
+<main id="public">
+<section class="band hero" id="listen"><div class="wrap">
+<div>
+<span class="onair"><i></i>ON AIR</span>
+<h1 class="show" id="showName">BestHitsFM Non-Stop</h1>
+<div class="host" id="hostLine">The best hits, back to back</div>
+<div class="when" id="showWhen"></div>
+<p class="slogan">Your Music <span>•</span> Your Community <span>•</span> Your Station</p>
+</div>
+<div class="deck" aria-live="polite">
+<div class="lbl">Playing now</div>
+<div class="eq idle" id="eq" aria-hidden="true"></div>
+<div class="song" id="songTitle">Nothing on the playlist yet</div>
+<div class="artist" id="songArtist">Stay tuned</div>
+<div class="when" id="songSince"></div>
+</div>
+</div></section>
+
+<section class="band"><div class="wrap grid2">
+<article class="card sotw" id="song-of-the-week">
+<svg class="medal" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="28" fill="#8B2CFF"/><circle cx="32" cy="32" r="20" fill="none" stroke="#E9DDFF" stroke-width="3"/><path d="M27 22v16.5a5 5 0 1 0 3 4.5V28l10-3v10.5a5 5 0 1 0 3 4.5V19z" fill="#fff"/></svg>
+<h2>Song of the week</h2>
+<div class="t" id="sotwTitle">To be announced</div>
+<div class="a" id="sotwArtist"></div>
+<p id="sotwNote">Every week our presenters pick one track to champion. Check back soon.</p>
+</article>
+<article class="card" id="requests">
+<h2>Request a song</h2>
+<p class="note" style="margin:8px 0 18px">Send it in and the presenter on air will see it straight away.</p>
+<form id="reqForm">
+<div class="row">
+<label>Song title<input id="rqSong" required maxlength="100" autocomplete="off"></label>
+<label>Artist<input id="rqArtist" required maxlength="100" autocomplete="off"></label>
+</div>
+<label>Your name (optional)<input id="rqName" maxlength="40" autocomplete="given-name"></label>
+<label>Shout-out or message (optional)<textarea id="rqMsg" maxlength="240"></textarea></label>
+<div class="staffbar"><button type="submit" id="rqBtn">Send request</button><p class="msg" id="rqOut" role="status"></p></div>
+</form>
+</article>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+<h2>Latest requests</h2>
+<ul class="wall" id="wall"><li class="empty">No requests yet. Be the first!</li></ul>
+</div></section>
+
+<section class="band" id="schedule"><div class="wrap">
+<h2>This week's schedule</h2>
+<div class="days" id="days" role="group" aria-label="Pick a day"></div>
+<ul class="sched" id="sched"></ul>
+<p class="note" id="tzNote"></p>
+</div></section>
+</main>
+
+<main id="staff" hidden>
+<section class="band"><div class="wrap">
+<h1 style="font-size:clamp(32px,5vw,48px)">Staff desk</h1>
+<form id="keyForm" style="max-width:520px;margin-top:20px">
+<p class="note">Enter the staff key to update what's playing, book show slots and manage requests. Ask the station manager for it.</p>
+<label>Staff key<input id="keyIn" type="password" autocomplete="current-password" required></label>
+<div class="staffbar"><button type="submit">Open staff desk</button><p class="msg" id="keyOut" role="status"></p></div>
+</form>
+<div class="staffbar" id="signedIn" hidden style="margin-top:12px"><p class="note">You're signed in to the staff desk on this device. Changes go live on the site straight away.</p><button class="ghost" type="button" id="signOut">Sign out</button></div>
+</div></section>
+<div id="staffTools" hidden>
+<section class="band" style="padding-top:0"><div class="wrap grid2">
+<article class="card"><h2>Playing now</h2>
+<form id="npForm" style="margin-top:16px">
+<div class="row"><label>Song title<input id="npSong" maxlength="100"></label><label>Artist<input id="npArtist" maxlength="100"></label></div>
+<div class="staffbar"><button type="submit">Update playing now</button><button type="button" class="ghost" id="npClear">Clear</button><p class="msg" id="npOut" role="status"></p></div>
+</form></article>
+<article class="card"><h2>Song of the week</h2>
+<form id="swForm" style="margin-top:16px">
+<div class="row"><label>Song title<input id="swSong" maxlength="100"></label><label>Artist<input id="swArtist" maxlength="100"></label></div>
+<label>Why we picked it<textarea id="swNote" maxlength="400"></textarea></label>
+<div class="staffbar"><button type="submit">Save song of the week</button><p class="msg" id="swOut" role="status"></p></div>
+</form></article>
+</div></section>
+<section class="band" style="padding-top:0"><div class="wrap card">
+<h2>Book a slot</h2>
+<p class="note" style="margin-top:8px">Pick a day, then book a free hour for your show. Bookings repeat every week until someone releases them, and they show on the public schedule straight away.</p>
+<div class="days" id="sDays" role="group" aria-label="Pick a day to book"></div>
+<p class="msg" id="hoursOut" role="status"></p>
+<ul class="hours" id="hours"></ul>
+</div></section>
+<section class="band" style="padding-top:0"><div class="wrap">
+<h2>Request queue</h2>
+<ul class="wall" id="queue"><li class="empty">No requests yet.</li></ul>
+</div></section>
+</div>
+</main>
+
+<footer class="band"><div class="wrap">
+<p class="slogan">Your Music <span>•</span> Your Community <span>•</span> Your Station</p>
+<p class="note" id="status" style="color:#B9A8D6">Connecting to the studio…</p>
+</div></footer>
+
+<script>
+{
+// Station time zone: every schedule time is in this zone. Change it if the station is elsewhere.
+const TZ='Europe/London';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const DAYS=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+const SHORT=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+function now(){const p={};for(const x of new Intl.DateTimeFormat('en-GB',{timeZone:TZ,weekday:'short',hour:'numeric',hourCycle:'h23'}).formatToParts(new Date()))p[x.type]=x.value;return{day:SHORT.indexOf(p.weekday),hour:(+p.hour)%24}}
+const fmtH=h=>String(h%24).padStart(2,'0')+':00';
+const ago=ms=>{const m=Math.round((Date.now()-ms)/60000);return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':Math.round(m/1440)+' d ago'};
+const key=id=>'d'+id[0]+'-h'+id[1];
+const S={live:{},slots:{},reqs:[],day:now().day,sDay:now().day,bookAt:null,staffKey:'',loaded:false};
+try{S.staffKey=sessionStorage.getItem('bhfm-staff')||''}catch(_){}
+$('tzNote').textContent='Times are station time ('+TZ.replace('_',' ')+'). Hours with no show are BestHitsFM Non-Stop.';
+$('eq').innerHTML=Array.from({length:28},(_,i)=>`<span style="--d:${(-(i*0.37)%1.1).toFixed(2)}s;--h:${30+((i*53)%70)}%"></span>`).join('');
+
+async function api(path,opts={}){
+  const headers={'content-type':'application/json'};
+  if(path.startsWith('staff/'))headers['x-staff-key']=S.staffKey;
+  const r=await fetch('/api/'+path,{method:opts.method||'GET',headers,body:opts.body?JSON.stringify(opts.body):undefined});
+  let data={};try{data=await r.json()}catch(_){}
+  if(!r.ok){const e=new Error(data.error||'Something went wrong. Please try again.');e.status=r.status;throw e}
+  return data;
+}
+
+function dayTabs(el,cur,on){
+  const t=now().day;
+  el.innerHTML=DAYS.map((d,i)=>`<button type="button" data-d="${i}" aria-pressed="${i===cur}">${i===t?'Today':SHORT[i]}</button>`).join('');
+  el.onclick=e=>{const b=e.target.closest('button');if(b)on(+b.dataset.d)};
+}
+function blocks(d){
+  const out=[];
+  for(let h=0;h<24;h++){
+    const s=S.slots[key([d,h])];if(!s)continue;
+    const last=out[out.length-1];
+    if(last&&last.end===h&&last.show===s.show&&last.host===s.host)last.end=h+1;
+    else out.push({start:h,end:h+1,show:s.show,host:s.host});
+  }
+  return out;
+}
+function renderHero(){
+  const n=now(),b=blocks(n.day).find(x=>n.hour>=x.start&&n.hour<x.end);
+  $('showName').textContent=b?b.show:'BestHitsFM Non-Stop';
+  $('hostLine').innerHTML=b?(b.host?'with <b>'+esc(b.host)+'</b>':'Live in the studio'):'The best hits, back to back';
+  $('showWhen').textContent=b?fmtH(b.start)+' – '+fmtH(b.end):'';
+  const L=S.live;
+  if(L.songTitle){$('songTitle').textContent=L.songTitle;$('songArtist').textContent=L.songArtist||'';$('songSince').textContent=+L.songAt?'Started '+ago(+L.songAt):'';$('eq').classList.remove('idle')}
+  else{$('songTitle').textContent='Nothing on the playlist yet';$('songArtist').textContent='Stay tuned';$('songSince').textContent='';$('eq').classList.add('idle')}
+  if(L.sotwTitle){$('sotwTitle').textContent=L.sotwTitle;$('sotwArtist').textContent=L.sotwArtist||'';$('sotwNote').textContent=L.sotwNote||''}
+  else{$('sotwTitle').textContent='To be announced';$('sotwArtist').textContent='';$('sotwNote').textContent='Every week our presenters pick one track to champion. Check back soon.'}
+}
+function renderSched(){
+  dayTabs($('days'),S.day,d=>{S.day=d;renderSched()});
+  const n=now(),bs=blocks(S.day),isT=S.day===n.day;
+  $('sched').innerHTML=bs.length?bs.map(b=>`<li class="${isT&&n.hour>=b.start&&n.hour<b.end?'now':''}"><span class="tm">${fmtH(b.start)}–${fmtH(b.end)}</span><span><span class="sh">${esc(b.show)}</span><br><span class="hs">${b.host?'with '+esc(b.host):''}</span></span></li>`).join('')
+    :`<li class="empty">No shows booked for ${DAYS[S.day]} yet. It's BestHitsFM Non-Stop all day.</li>`;
+}
+function reqItem(r,staff){
+  const who=r.name?'from '+esc(r.name):'anonymous';
+  const id=String(Number(r.id));
+  return `<li class="${r.status==='played'?'played':''}"><div><div class="s">${esc(r.song)} — ${esc(r.artist)}</div>${r.msg?`<div>${esc(r.msg)}</div>`:''}<div class="f">${who} · ${ago(+r.created_at)}</div></div>${staff?`<div class="acts">${r.status==='played'?'':`<button class="ghost" data-play="${id}">Mark played</button>`}<button class="ghost" data-del="${id}">Remove</button></div>`:''}</li>`;
+}
+function renderReqs(){
+  const pub=S.reqs.slice(0,8);
+  $('wall').innerHTML=pub.length?pub.map(r=>reqItem(r,false)).join(''):'<li class="empty">No requests yet. Be the first!</li>';
+  $('queue').innerHTML=S.reqs.length?S.reqs.map(r=>reqItem(r,true)).join(''):'<li class="empty">No requests yet.</li>';
+}
+function renderHours(){
+  dayTabs($('sDays'),S.sDay,d=>{S.sDay=d;S.bookAt=null;renderHours()});
+  let html='';
+  for(let h=0;h<24;h++){
+    const s=S.slots[key([S.sDay,h])];
+    html+=`<li><span class="tm">${fmtH(h)}</span>`+(s?`<span><b>${esc(s.show)}</b>${s.host?' with '+esc(s.host):''}</span><span class="acts"><button class="ghost" data-rel="${h}">Release</button></span>`
+      :`<span class="free">Free · Non-Stop</span><span class="acts"><button class="ghost" data-book="${h}">Book</button></span>`);
+    if(S.bookAt===h)html+=`<form data-bf="${h}"><div class="row"><label>Show name<input name="show" required maxlength="60"></label><label>Presenter<input name="host" required maxlength="60"></label><label>Hours<select name="len">${[1,2,3,4].map(n=>`<option>${n}</option>`).join('')}</select></label></div><div class="staffbar"><button type="submit">Book ${DAYS[S.sDay]} ${fmtH(h)}</button><button type="button" class="ghost" data-cancel="1">Cancel</button><p class="msg" role="status"></p></div></form>`;
+    html+='</li>';
+  }
+  $('hours').innerHTML=html;
+  const f=$('hours').querySelector('form input');if(f)f.focus();
+}
+function staffOn(on){
+  $('keyForm').hidden=on;$('signedIn').hidden=!on;$('staffTools').hidden=!on;
+  if(on){const L=S.live;$('npSong').value=L.songTitle||'';$('npArtist').value=L.songArtist||'';$('swSong').value=L.sotwTitle||'';$('swArtist').value=L.sotwArtist||'';$('swNote').value=L.sotwNote||'';renderHours()}
+}
+
+async function load(){
+  try{
+    const d=await api('state');
+    S.live=d.live||{};S.slots={};for(const s of d.slots||[])S.slots[key([s.day,s.hour])]=s;S.reqs=d.requests||[];
+    S.loaded=true;$('status').textContent='Live from the BestHitsFM studio.';
+    renderHero();renderSched();renderReqs();
+    if(!$('staffTools').hidden&&S.bookAt===null)renderHours();
+  }catch(e){$('status').textContent=S.loaded?'Lost touch with the studio. Retrying…':'The studio is not answering right now. Retrying…'}
+}
+
+function route(){
+  const st=location.hash==='#staff';
+  $('public').hidden=st;$('staff').hidden=!st;
+  document.querySelectorAll('nav a').forEach(a=>a.toggleAttribute('aria-current',st&&a.hash==='#staff'));
+  if(st)window.scrollTo(0,0);
+}
+addEventListener('hashchange',route);route();
+renderHero();renderSched();
+load();setInterval(load,15000);
+
+if(S.staffKey)api('staff/check',{method:'POST'}).then(()=>staffOn(true)).catch(()=>{S.staffKey='';try{sessionStorage.removeItem('bhfm-staff')}catch(_){}});
+
+$('reqForm').addEventListener('submit',async e=>{
+  e.preventDefault();const out=$('rqOut');
+  const body={song:$('rqSong').value.trim(),artist:$('rqArtist').value.trim(),name:$('rqName').value.trim(),msg:$('rqMsg').value.trim()};
+  if(!body.song||!body.artist){out.textContent='Add the song and the artist.';return}
+  $('rqBtn').disabled=true;
+  try{await api('requests',{method:'POST',body});out.textContent='Request sent. Keep listening!';['rqSong','rqArtist','rqMsg'].forEach(i=>$(i).value='');load()}
+  catch(err){out.textContent=err.message}
+  $('rqBtn').disabled=false;
+});
+
+$('keyForm').addEventListener('submit',async e=>{
+  e.preventDefault();S.staffKey=$('keyIn').value;
+  try{await api('staff/check',{method:'POST'});try{sessionStorage.setItem('bhfm-staff',S.staffKey)}catch(_){}$('keyIn').value='';$('keyOut').textContent='';staffOn(true)}
+  catch(err){S.staffKey='';$('keyOut').textContent=err.message}
+});
+$('signOut').addEventListener('click',()=>{S.staffKey='';try{sessionStorage.removeItem('bhfm-staff')}catch(_){}staffOn(false)});
+
+async function saveLive(body,out){
+  try{await api('staff/live',{method:'PUT',body});$(out).textContent='Saved. It is live on the site.';load()}
+  catch(err){$(out).textContent=err.message}
+}
+$('npForm').addEventListener('submit',e=>{e.preventDefault();saveLive({songTitle:$('npSong').value.trim(),songArtist:$('npArtist').value.trim(),songAt:Date.now()},'npOut')});
+$('npClear').addEventListener('click',()=>{$('npSong').value='';$('npArtist').value='';saveLive({songTitle:'',songArtist:'',songAt:0},'npOut')});
+$('swForm').addEventListener('submit',e=>{e.preventDefault();saveLive({sotwTitle:$('swSong').value.trim(),sotwArtist:$('swArtist').value.trim(),sotwNote:$('swNote').value.trim()},'swOut')});
+
+$('hours').addEventListener('click',async e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.book){S.bookAt=+b.dataset.book;renderHours()}
+  else if(b.dataset.cancel){S.bookAt=null;renderHours()}
+  else if(b.dataset.rel){
+    b.disabled=true;
+    try{await api('staff/slots',{method:'DELETE',body:{day:S.sDay,hour:+b.dataset.rel}});$('hoursOut').textContent='Slot released.';await load()}
+    catch(err){$('hoursOut').textContent=err.message;b.disabled=false}
+  }
+});
+$('hours').addEventListener('submit',async e=>{
+  e.preventDefault();const f=e.target,out=f.querySelector('.msg'),btn=f.querySelector('button[type=submit]');
+  btn.disabled=true;out.textContent='Booking…';
+  try{await api('staff/slots',{method:'POST',body:{day:S.sDay,hour:+f.dataset.bf,len:+f.len.value,show:f.show.value.trim(),host:f.host.value.trim()}});S.bookAt=null;$('hoursOut').textContent='Booked. It is on the public schedule now.';await load();renderHours()}
+  catch(err){out.textContent=err.message;btn.disabled=false}
+});
+$('queue').addEventListener('click',async e=>{
+  const b=e.target.closest('button');if(!b)return;b.disabled=true;
+  try{
+    if(b.dataset.play)await api('staff/requests/'+b.dataset.play,{method:'PATCH'});
+    if(b.dataset.del)await api('staff/requests/'+b.dataset.del,{method:'DELETE'});
+    load();
+  }catch(_){b.disabled=false}
+});
+}
+</script>
+</body>
+</html>
