@@ -91,6 +91,13 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .wall li{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 14px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
 .wall .s{font-weight:700}.wall .f{color:var(--mute);font-size:14px}
 .wall .played{opacity:.6}.wall .played .s::after{content:' · played';font-weight:600;color:var(--mag)}
+.wall .queued .s::after{content:' · in the queue';font-weight:600;color:var(--pur)}
+.lib{list-style:none;margin:-6px 0 0;padding:6px;display:grid;gap:4px;border:1px solid var(--line);border-radius:12px;background:var(--bg);max-height:260px;overflow:auto}
+.lib button{width:100%;text-align:left;background:transparent;color:var(--ink);border-radius:8px;font-weight:600;padding:8px 12px}
+.lib button:hover,.lib button:focus-visible{background:var(--line)}
+.lib button span{display:block;font-weight:400;color:var(--mute);font-size:14px}
+.lib .empty{padding:8px 12px}
+.picked{color:var(--pur)!important;font-weight:700}
 .seg{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:8px}
 .seg legend{font-weight:600;font-size:15px;margin-bottom:6px;padding:0}
 .seg label{display:flex;align-items:center;gap:8px;min-height:44px;padding:8px 16px;border:1px solid var(--line);border-radius:999px;cursor:pointer;background:var(--bg)}
@@ -164,9 +171,14 @@ footer .slogan{margin:0;font-size:20px}
 <label><input type="radio" name="rqType" value="song" checked>Song request</label>
 <label><input type="radio" name="rqType" value="shoutout">Shout-out</label>
 </fieldset>
-<div class="row" id="songFields">
+<div id="songFields" style="display:grid;gap:14px">
+<label>Find it in our music<input id="libQ" type="search" maxlength="80" autocomplete="off" placeholder="Type a song or artist" aria-describedby="libNote"></label>
+<ul class="lib" id="libList" hidden></ul>
+<p class="note" id="libNote">Pick a song from our music and it goes straight into the queue. Can't find it? Type it below and the presenter will see it.</p>
+<div class="row">
 <label>Song title<input id="rqSong" maxlength="100" autocomplete="off"></label>
 <label>Artist<input id="rqArtist" maxlength="100" autocomplete="off"></label>
+</div>
 </div>
 <label>Your name<input id="rqName" required maxlength="40" autocomplete="given-name"></label>
 <label><span id="rqMsgLbl">Message for the presenter (optional)</span><textarea id="rqMsg" maxlength="240"></textarea></label>
@@ -311,7 +323,7 @@ function reqItem(r,staff){
   const who=r.name?'from '+esc(r.name):'anonymous';
   const id=String(Number(r.id)),shout=r.type==='shoutout';
   const head=shout?`<div class="s">${esc(r.msg)}</div>`:`<div class="s">${esc(r.song)} — ${esc(r.artist)}</div>${r.msg?`<div>${esc(r.msg)}</div>`:''}`;
-  return `<li class="${r.status==='played'?'played':''}"><div>${head}<div class="f">${who} · ${ago(+r.created_at)}</div></div>${staff?`<div class="acts">${r.status==='played'?'':`<button class="ghost" data-play="${id}">${shout?'Mark read out':'Mark played'}</button>`}<button class="ghost" data-del="${id}">Remove</button></div>`:''}</li>`;
+  return `<li class="${r.status==='played'?'played':r.status==='queued'?'queued':''}"><div>${head}<div class="f">${who} · ${ago(+r.created_at)}</div></div>${staff?`<div class="acts">${r.status==='played'?'':`<button class="ghost" data-play="${id}">${shout?'Mark read out':'Mark played'}</button>`}<button class="ghost" data-del="${id}">Remove</button></div>`:''}</li>`;
 }
 function fill(el,list,staff,empty){el.innerHTML=list.length?list.map(r=>reqItem(r,staff)).join(''):`<li class="empty">${empty}</li>`}
 function renderReqs(){
@@ -409,15 +421,43 @@ function setType(){
   $('rqBtn').textContent=shout?'Send shout-out':'Send song request';$('rqOut').textContent='';
 }
 $('reqForm').addEventListener('change',e=>{if(e.target.name==='rqType')setType()});
+
+// ---------- search our music: a picked song is queued in the studio automatically ----------
+S.trackId='';
+const LIBNOTE=$('libNote').textContent;
+function pick(t){
+  S.trackId=t?t.id:'';
+  if(t){$('rqSong').value=t.title;$('rqArtist').value=t.artist;$('libList').hidden=true;$('libQ').value='';
+    $('libNote').textContent='✓ '+t.title+(t.artist?' — '+t.artist:'')+' is in our music. It goes straight into the queue.';$('libNote').classList.add('picked')}
+  else{$('libNote').textContent=LIBNOTE;$('libNote').classList.remove('picked')}
+}
+let libT=0,libN=0,libRes=[];
+$('libQ').addEventListener('input',()=>{
+  clearTimeout(libT);const q=$('libQ').value.trim();
+  if(q.length<2){$('libList').hidden=true;return}
+  libT=setTimeout(async()=>{
+    const n=++libN;let d;try{d=await api('library?q='+encodeURIComponent(q))}catch(_){return}
+    if(n!==libN)return; // a newer search is on its way
+    libRes=d.tracks||[];
+    $('libList').innerHTML=libRes.length?libRes.map((t,i)=>`<li><button type="button" data-i="${i}">${esc(t.title)}<span>${esc(t.artist)}</span></button></li>`).join('')
+      :`<li class="empty">${d.offline?'Our music list is not answering right now. Type the song below instead.':'Not in our music yet. Type it below and the presenter will see it.'}</li>`;
+    $('libList').hidden=false;
+  },250);
+});
+$('libList').addEventListener('click',e=>{const b=e.target.closest('button[data-i]');if(b)pick(libRes[+b.dataset.i])});
+['rqSong','rqArtist'].forEach(i=>$(i).addEventListener('input',()=>{if(S.trackId)pick(null)})); // typed by hand: not a library pick
 setType();
 $('reqForm').addEventListener('submit',async e=>{
   e.preventDefault();const out=$('rqOut'),type=rqType();
-  const body={type,song:$('rqSong').value.trim(),artist:$('rqArtist').value.trim(),name:$('rqName').value.trim(),msg:$('rqMsg').value.trim()};
+  const body={type,song:$('rqSong').value.trim(),artist:$('rqArtist').value.trim(),name:$('rqName').value.trim(),msg:$('rqMsg').value.trim(),trackId:type==='song'?S.trackId:''};
   if(!body.name){out.textContent='Add your name.';return}
   if(type==='song'&&(!body.song||!body.artist)){out.textContent='Add the song and the artist.';return}
   if(type==='shoutout'&&!body.msg){out.textContent='Write your shout-out.';return}
   $('rqBtn').disabled=true;
-  try{await api('requests',{method:'POST',body});out.textContent=type==='shoutout'?'Shout-out sent. Listen out for it!':'Request sent. Keep listening!';['rqSong','rqArtist','rqMsg'].forEach(i=>$(i).value='');load()}
+  try{
+    const r=await api('requests',{method:'POST',body});
+    out.textContent=type==='shoutout'?'Shout-out sent. Listen out for it!':r.queued?'Done! Your song is in the queue and plays soon.':r.already?'That song is already in the queue. Keep listening!':'Request sent. The presenter will see it.';
+    ['rqSong','rqArtist','rqMsg','libQ'].forEach(i=>$(i).value='');pick(null);load()}
   catch(err){out.textContent=err.message}
   $('rqBtn').disabled=false;
 });

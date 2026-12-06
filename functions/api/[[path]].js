@@ -24,6 +24,35 @@ async function isStaff(request, env) {
   return diff === 0;
 }
 
+// ---------- the studio (AzuraCast) ----------
+// Song requests picked from the library are queued straight into AzuraCast.
+// Needs the AZURACAST_KEY secret in Cloudflare; without it requests still reach the staff desk.
+const AZ_URL = (env) => (env.AZURACAST_URL || 'https://84-8-147-242.sslip.io').replace(/\/$/, '');
+const AZ_STATION = (env) => env.AZURACAST_STATION || 'besthitsfm';
+
+async function azLibrary(env) {
+  // AzuraCast's public list of requestable songs; cached at the edge for a minute
+  const r = await fetch(`${AZ_URL(env)}/api/station/${AZ_STATION(env)}/requests`, { cf: { cacheTtl: 60, cacheEverything: true } });
+  if (!r.ok) throw new Error('library ' + r.status);
+  return (await r.json()).map((x) => ({ id: x.request_id, title: x.song.title || x.song.text, artist: x.song.artist || '' }));
+}
+
+async function azQueue(env, trackId) {
+  const h = { 'x-api-key': env.AZURACAST_KEY, 'content-type': 'application/json', accept: 'application/json' };
+  const st = AZ_STATION(env);
+  const files = await fetch(`${AZ_URL(env)}/api/station/${st}/files`, { headers: h });
+  if (!files.ok) throw new Error('files ' + files.status);
+  const f = (await files.json()).find((x) => x.unique_id === trackId);
+  if (!f) return null;
+  const q = await fetch(`${AZ_URL(env)}/api/station/${st}/files/batch`, {
+    method: 'PUT', headers: h, body: JSON.stringify({ do: 'queue', currentDirectory: '', files: [f.path], dirs: [] }),
+  });
+  if (!q.ok) throw new Error('queue ' + q.status);
+  const res = await q.json().catch(() => ({}));
+  if (res && res.success === false) throw new Error('queue refused');
+  return { title: f.title || f.text, artist: f.artist || '' };
+}
+
 async function readBody(request) {
   try { return await request.json(); } catch { return {}; }
 }
@@ -48,12 +77,22 @@ export async function onRequest({ request, env, params }) {
     // ---------- public ----------
     if (path === 'state' && method === 'GET') return json(await getState(env));
 
+    if (path === 'library' && method === 'GET') {
+      const words = clean(new URL(request.url).searchParams.get('q'), 80).toLowerCase().split(/\s+/).filter(Boolean);
+      if (!words.length) return json({ tracks: [] });
+      let lib;
+      try { lib = await azLibrary(env); } catch { return json({ tracks: [], offline: true }); }
+      const tracks = lib.filter((t) => { const s = (t.title + ' ' + t.artist).toLowerCase(); return words.every((w) => s.includes(w)); }).slice(0, 8);
+      return json({ tracks });
+    }
+
     if (path === 'requests' && method === 'POST') {
       const b = await readBody(request);
       const type = b.type === 'shoutout' ? 'shoutout' : 'song';
       const name = clean(b.name, 40), msg = clean(b.msg, 240);
-      const song = type === 'song' ? clean(b.song, 100) : '';
-      const artist = type === 'song' ? clean(b.artist, 100) : '';
+      let song = type === 'song' ? clean(b.song, 100) : '';
+      let artist = type === 'song' ? clean(b.artist, 100) : '';
+      const trackId = type === 'song' ? clean(b.trackId, 40).replace(/[^a-zA-Z0-9]/g, '') : '';
       if (!name) return json({ error: 'Add your name.' }, 400);
       if (type === 'song' && (!song || !artist)) return json({ error: 'Add the song and the artist.' }, 400);
       if (type === 'shoutout' && !msg) return json({ error: 'Write your shout-out.' }, 400);
@@ -61,11 +100,26 @@ export async function onRequest({ request, env, params }) {
       const recent = await env.DB.prepare('SELECT COUNT(*) AS n FROM requests WHERE ip = ? AND created_at > ?')
         .bind(ip, Date.now() - 60_000).first();
       if (recent && recent.n > 0) return json({ error: 'Thanks! Please wait a minute before sending another.' }, 429);
-      await env.DB.prepare('INSERT INTO requests (type, song, artist, name, msg, status, created_at, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-        .bind(type, song, artist, name, msg, 'new', Date.now(), ip).run();
+
+      // A song picked from our library goes straight into the studio queue.
+      let status = 'new', queued = false, already = false;
+      if (trackId && env.AZURACAST_KEY) {
+        const dup = await env.DB.prepare("SELECT COUNT(*) AS n FROM requests WHERE track_id = ? AND status = 'queued' AND created_at > ?")
+          .bind(trackId, Date.now() - 30 * 60_000).first();
+        if (dup && dup.n > 0) { already = true; status = 'queued'; }
+        else {
+          try {
+            const t = await azQueue(env, trackId);
+            if (t) { song = clean(t.title, 100) || song; artist = clean(t.artist, 100) || artist; status = 'queued'; queued = true; }
+          } catch { /* studio unreachable: the request still reaches the staff desk */ }
+        }
+      }
+
+      await env.DB.prepare('INSERT INTO requests (type, song, artist, name, msg, status, created_at, ip, track_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(type, song, artist, name, msg, status, Date.now(), ip, trackId).run();
       // keep the table small: only the newest 500 requests
       await env.DB.prepare('DELETE FROM requests WHERE id NOT IN (SELECT id FROM requests ORDER BY created_at DESC LIMIT 500)').run();
-      return json({ ok: true }, 201);
+      return json({ ok: true, queued, already }, 201);
     }
 
     // ---------- staff ----------
