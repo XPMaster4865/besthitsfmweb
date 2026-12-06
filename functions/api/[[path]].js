@@ -96,7 +96,7 @@ async function discordCallback(request, env, url) {
 // ---------- the studio (AzuraCast) ----------
 // Song requests picked from the library are queued straight into AzuraCast.
 // Needs the AZURACAST_KEY secret in Cloudflare; without it requests still reach the staff desk.
-const AZ_URL = (env) => (env.AZURACAST_URL || 'https://84-8-147-242.sslip.io').replace(/\/$/, '');
+const AZ_URL = (env) => (env.AZURACAST_URL || 'https://radiostaff.madewithcode.dev').replace(/\/$/, '');
 const AZ_STATION = (env) => env.AZURACAST_STATION || 'besthitsfm';
 
 async function azLibrary(env) {
