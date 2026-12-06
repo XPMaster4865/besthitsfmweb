@@ -47,6 +47,16 @@ a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,
 @media (prefers-reduced-motion:reduce){.eq span{animation:none;height:var(--h)}}
 .song{font-size:clamp(26px,3.5vw,36px);font-weight:900;font-style:italic;line-height:1.1;color:#fff}
 .artist{font-size:19px;color:#E9DDFF}
+.player{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:20px}
+.player button{display:inline-flex;align-items:center;gap:10px;font-size:18px;padding:12px 22px;border-radius:999px;background:linear-gradient(90deg,#8B2CFF,#D63BFF);box-shadow:0 0 18px #B14DFF88}
+.player button:hover{background:linear-gradient(90deg,#7A1FEF,#C52BEF)}
+.vol{display:flex;align-items:center;gap:10px;color:#B9A8D6;font-size:14px}
+.vol input{width:120px;min-height:0;padding:0;border:0;background:none;accent-color:#E06BFF}
+.next{margin-top:10px;color:#E9DDFF}.next b{color:#fff}
+.links{display:grid;gap:10px;margin:16px 0}
+.links a{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;border:1px solid var(--line);border-radius:12px;color:var(--ink);text-decoration:none;font-weight:700;min-height:44px}
+.links a:hover{border-color:var(--btn)}.links a span{font-weight:400;color:var(--mute);font-size:14px}
+.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;margin:8px 0 0}.kv dt{color:var(--mute)}.kv dd{margin:0;font-weight:700;overflow-wrap:anywhere}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:24px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:clamp(20px,3vw,32px)}
 .sotw .t{font-size:clamp(28px,4vw,40px);font-weight:900;font-style:italic;line-height:1.05;color:var(--pur);margin:14px 0 4px}
@@ -124,6 +134,13 @@ footer .slogan{margin:0;font-size:20px}
 <div class="song" id="songTitle">Nothing on the playlist yet</div>
 <div class="artist" id="songArtist">Stay tuned</div>
 <div class="when" id="songSince"></div>
+<div class="player">
+<button type="button" id="playBtn" aria-pressed="false"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path id="playIcon" d="M8 5v14l11-7z" fill="currentColor"/></svg><span id="playTxt">Listen live</span></button>
+<label class="vol">Volume<input type="range" id="vol" min="0" max="1" step="0.05" value="0.8"></label>
+</div>
+<p class="when" id="playOut" role="status"></p>
+<div class="next" id="nextLine" hidden>Up next: <b id="nextSong"></b></div>
+<audio id="radio" preload="none"></audio>
 </div>
 </div></section>
 
@@ -181,11 +198,16 @@ footer .slogan{margin:0;font-size:20px}
 </div></section>
 <div id="staffTools" hidden>
 <section class="band" style="padding-top:0"><div class="wrap grid2">
-<article class="card"><h2>Playing now</h2>
-<form id="npForm" style="margin-top:16px">
-<div class="row"><label>Song title<input id="npSong" maxlength="100"></label><label>Artist<input id="npArtist" maxlength="100"></label></div>
-<div class="staffbar"><button type="submit">Update playing now</button><button type="button" class="ghost" id="npClear">Clear</button><p class="msg" id="npOut" role="status"></p></div>
-</form></article>
+<article class="card"><h2>Studio</h2>
+<p class="note" style="margin-top:8px">Playing now updates by itself from the studio (AzuraCast). Sign in there with your own AzuraCast account. Each link opens in a new tab.</p>
+<div class="links">
+<a id="azStation" target="_blank" rel="noopener">Station dashboard <span>music, playlists, queue</span></a>
+<a id="azDj" target="_blank" rel="noopener">Web DJ <span>go live from your browser</span></a>
+<a id="azLogin" target="_blank" rel="noopener">AzuraCast sign-in <span>your own account</span></a>
+</div>
+<p class="note"><b>Going live with Mixxx or BUTT?</b> Use these settings, with the DJ username and password the manager made for you:</p>
+<dl class="kv"><dt>Server</dt><dd id="djHost"></dd><dt>Port</dt><dd>8005</dd><dt>Mount</dt><dd>/</dd><dt>Type</dt><dd>Icecast</dd></dl>
+</article>
 <article class="card"><h2>Song of the week</h2>
 <form id="swForm" style="margin-top:16px">
 <div class="row"><label>Song title<input id="swSong" maxlength="100"></label><label>Artist<input id="swArtist" maxlength="100"></label></div>
@@ -218,6 +240,8 @@ footer .slogan{margin:0;font-size:20px}
 {
 // Station time zone: every schedule time is in this zone. Change it if the station is elsewhere.
 const TZ='Europe/London';
+// The studio (AzuraCast). Change these if the server gets a new address.
+const AZ='https://84-8-147-242.sslip.io', STATION='besthitsfm';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const DAYS=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
@@ -226,7 +250,7 @@ function now(){const p={};for(const x of new Intl.DateTimeFormat('en-GB',{timeZo
 const fmtH=h=>String(h%24).padStart(2,'0')+':00';
 const ago=ms=>{const m=Math.round((Date.now()-ms)/60000);return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':Math.round(m/1440)+' d ago'};
 const key=id=>'d'+id[0]+'-h'+id[1];
-const S={live:{},slots:{},reqs:[],day:now().day,sDay:now().day,bookAt:null,staffKey:'',loaded:false};
+const S={live:{},slots:{},reqs:[],np:null,day:now().day,sDay:now().day,bookAt:null,staffKey:'',loaded:false};
 try{S.staffKey=sessionStorage.getItem('bhfm-staff')||''}catch(_){}
 $('tzNote').textContent='Times are station time ('+TZ.replace('_',' ')+'). Hours with no show are BestHitsFM Non-Stop.';
 $('eq').innerHTML=Array.from({length:28},(_,i)=>`<span style="--d:${(-(i*0.37)%1.1).toFixed(2)}s;--h:${30+((i*53)%70)}%"></span>`).join('');
@@ -257,12 +281,19 @@ function blocks(d){
 }
 function renderHero(){
   const n=now(),b=blocks(n.day).find(x=>n.hour>=x.start&&n.hour<x.end);
-  $('showName').textContent=b?b.show:'BestHitsFM Non-Stop';
-  $('hostLine').innerHTML=b?(b.host?'with <b>'+esc(b.host)+'</b>':'Live in the studio'):'The best hits, back to back';
+  const np=S.np,dj=np&&np.live&&np.live.is_live?np.live.streamer_name||'':'';
+  $('showName').textContent=b?b.show:dj?'Live in the studio':'BestHitsFM Non-Stop';
+  $('hostLine').innerHTML=b?(b.host?'with <b>'+esc(b.host)+'</b>':'Live in the studio'):dj?'with <b>'+esc(dj)+'</b>':'The best hits, back to back';
   $('showWhen').textContent=b?fmtH(b.start)+' – '+fmtH(b.end):'';
-  const L=S.live;
-  if(L.songTitle){$('songTitle').textContent=L.songTitle;$('songArtist').textContent=L.songArtist||'';$('songSince').textContent=+L.songAt?'Started '+ago(+L.songAt):'';$('eq').classList.remove('idle')}
-  else{$('songTitle').textContent='Nothing on the playlist yet';$('songArtist').textContent='Stay tuned';$('songSince').textContent='';$('eq').classList.add('idle')}
+  // Playing now comes from the studio automatically; the old manual entry is only a fallback.
+  const cur=np&&np.is_online&&np.now_playing&&np.now_playing.song,L=S.live;
+  const song=cur&&(cur.title||cur.text)?{t:cur.title||cur.text,a:cur.artist||'',at:(np.now_playing.played_at||0)*1000}
+    :L.songTitle?{t:L.songTitle,a:L.songArtist||'',at:+L.songAt||0}:null;
+  if(song){$('songTitle').textContent=song.t;$('songArtist').textContent=song.a;$('songSince').textContent=song.at?'Started '+ago(song.at):'';$('eq').classList.remove('idle')}
+  else{$('songTitle').textContent=np&&!np.is_online?'The stream is off air right now':'Nothing on the playlist yet';$('songArtist').textContent='Stay tuned';$('songSince').textContent='';$('eq').classList.add('idle')}
+  const nx=np&&np.is_online&&np.playing_next&&np.playing_next.song;
+  $('nextLine').hidden=!(nx&&(nx.title||nx.text));
+  if(nx)$('nextSong').textContent=nx.title?nx.title+(nx.artist?' — '+nx.artist:''):nx.text||'';
   if(L.sotwTitle){$('sotwTitle').textContent=L.sotwTitle;$('sotwArtist').textContent=L.sotwArtist||'';$('sotwNote').textContent=L.sotwNote||''}
   else{$('sotwTitle').textContent='To be announced';$('sotwArtist').textContent='';$('sotwNote').textContent='Every week our presenters pick one track to champion. Check back soon.'}
 }
@@ -301,7 +332,7 @@ function renderHours(){
 }
 function staffOn(on){
   $('keyForm').hidden=on;$('signedIn').hidden=!on;$('staffTools').hidden=!on;
-  if(on){const L=S.live;$('npSong').value=L.songTitle||'';$('npArtist').value=L.songArtist||'';$('swSong').value=L.sotwTitle||'';$('swArtist').value=L.sotwArtist||'';$('swNote').value=L.sotwNote||'';renderHours()}
+  if(on){const L=S.live;$('swSong').value=L.sotwTitle||'';$('swArtist').value=L.sotwArtist||'';$('swNote').value=L.sotwNote||'';renderHours()}
 }
 
 async function load(){
@@ -323,6 +354,30 @@ function route(){
 addEventListener('hashchange',route);route();
 renderHero();renderSched();
 load();setInterval(load,15000);
+
+// ---------- studio: live now-playing and the stream ----------
+async function loadNP(){
+  try{const r=await fetch(AZ+'/api/nowplaying/'+STATION,{cache:'no-store'});if(r.ok){S.np=await r.json();renderHero()}}catch(_){}
+}
+loadNP();setInterval(loadNP,15000);
+
+const radio=$('radio'),PLAY='M8 5v14l11-7z',PAUSE='M7 5h4v14H7zm6 0h4v14h-4z';
+radio.volume=+$('vol').value;
+function playUI(on,txt){$('playBtn').setAttribute('aria-pressed',on);$('playIcon').setAttribute('d',on?PAUSE:PLAY);$('playTxt').textContent=txt||(on?'Stop':'Listen live')}
+$('playBtn').addEventListener('click',async()=>{
+  if(!radio.paused){radio.pause();radio.removeAttribute('src');radio.load();playUI(false);$('playOut').textContent='';return}
+  const url=(S.np&&S.np.station&&S.np.station.listen_url)||AZ+'/listen/'+STATION+'/radio.mp3';
+  radio.src=url+(url.includes('?')?'&':'?')+'t='+Date.now(); // fresh connection, so it plays live, not old buffer
+  playUI(true,'Tuning in…');$('playOut').textContent='';
+  try{await radio.play();playUI(true)}catch(_){playUI(false);$('playOut').textContent='The stream is not answering right now. Try again in a moment.'}
+});
+radio.addEventListener('error',()=>{if(radio.getAttribute('src')){playUI(false);$('playOut').textContent='The stream stopped. Press Listen live to reconnect.'}});
+$('vol').addEventListener('input',e=>{radio.volume=+e.target.value});
+
+$('azStation').href=AZ+'/station/1';
+$('azDj').href=AZ+'/public/'+STATION+'/dj';
+$('azLogin').href=AZ+'/login';
+$('djHost').textContent=AZ.replace(/^https?:\/\//,'');
 
 if(S.staffKey)api('staff/check',{method:'POST'}).then(()=>staffOn(true)).catch(()=>{S.staffKey='';try{sessionStorage.removeItem('bhfm-staff')}catch(_){}});
 
@@ -358,8 +413,6 @@ async function saveLive(body,out){
   try{await api('staff/live',{method:'PUT',body});$(out).textContent='Saved. It is live on the site.';load()}
   catch(err){$(out).textContent=err.message}
 }
-$('npForm').addEventListener('submit',e=>{e.preventDefault();saveLive({songTitle:$('npSong').value.trim(),songArtist:$('npArtist').value.trim(),songAt:Date.now()},'npOut')});
-$('npClear').addEventListener('click',()=>{$('npSong').value='';$('npArtist').value='';saveLive({songTitle:'',songArtist:'',songAt:0},'npOut')});
 $('swForm').addEventListener('submit',e=>{e.preventDefault();saveLive({sotwTitle:$('swSong').value.trim(),sotwArtist:$('swArtist').value.trim(),sotwNote:$('swNote').value.trim()},'swOut')});
 
 $('hours').addEventListener('click',async e=>{
