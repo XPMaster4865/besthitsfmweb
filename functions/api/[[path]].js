@@ -15,13 +15,82 @@ async function sha256(text) {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-async function isStaff(request, env) {
+async function keyOk(request, env) {
   const key = request.headers.get('x-staff-key') || '';
   if (!env.STAFF_KEY || !key) return false;
   const [a, b] = await Promise.all([sha256(key), sha256(env.STAFF_KEY)]);
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
+}
+
+// ---------- Discord sign-in ----------
+// Staff sign in with Discord. Their roles in the station's Discord server decide what they see:
+// DISCORD_MANAGER_ROLE → manager (everything), DISCORD_PRESENTER_ROLE → presenter (their shows, requests, shout-outs).
+// The STAFF_KEY still works as a manager backup.
+const SESSION_DAYS = 7;
+const cookie = (request, name) => {
+  const m = (request.headers.get('cookie') || '').match(new RegExp('(?:^|;\\s*)' + name + '=([^;]+)'));
+  return m ? decodeURIComponent(m[1]) : '';
+};
+const setCookie = (name, value, maxAge) =>
+  `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
+const randomId = () => [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('');
+const discordReady = (env) => !!(env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET && env.DISCORD_GUILD_ID);
+
+async function sessionUser(request, env) {
+  const sid = cookie(request, 'bhfm_sess');
+  if (!sid || !/^[0-9a-f]{64}$/.test(sid)) return null;
+  const row = await env.DB.prepare('SELECT user_id, name, avatar, role, expires_at FROM sessions WHERE id = ?').bind(await sha256(sid)).first();
+  if (!row || row.expires_at < Date.now()) return null;
+  return { id: row.user_id, name: row.name, avatar: row.avatar, role: row.role };
+}
+
+// Who is asking: a signed-in Discord user, or the backup staff key (treated as a manager).
+async function whoIs(request, env) {
+  const u = await sessionUser(request, env);
+  if (u) return u;
+  if (await keyOk(request, env)) return { id: '', name: 'Manager (staff key)', avatar: '', role: 'manager' };
+  return null;
+}
+
+async function discordCallback(request, env, url) {
+  const fail = (why) => Response.redirect(`${url.origin}/?signin=${encodeURIComponent(why)}#staff`, 302);
+  const code = url.searchParams.get('code') || '', state = url.searchParams.get('state') || '';
+  if (!code || !state || state !== cookie(request, 'bhfm_state')) return fail('expired');
+  const redirect = `${url.origin}/api/auth/callback`;
+  const tok = await fetch('https://discord.com/api/oauth2/token', {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: env.DISCORD_CLIENT_ID, client_secret: env.DISCORD_CLIENT_SECRET,
+      grant_type: 'authorization_code', code, redirect_uri: redirect }),
+  });
+  if (!tok.ok) return fail('discord');
+  const { access_token } = await tok.json();
+  const mem = await fetch(`https://discord.com/api/users/@me/guilds/${env.DISCORD_GUILD_ID}/member`, {
+    headers: { authorization: `Bearer ${access_token}` },
+  });
+  if (mem.status === 404) return fail('notmember');
+  if (!mem.ok) return fail('discord');
+  const m = await mem.json();
+  const roles = m.roles || [];
+  const role = env.DISCORD_MANAGER_ROLE && roles.includes(env.DISCORD_MANAGER_ROLE) ? 'manager'
+    : env.DISCORD_PRESENTER_ROLE && roles.includes(env.DISCORD_PRESENTER_ROLE) ? 'presenter' : '';
+  if (!role) return fail('notpresenter');
+  const u = m.user || {};
+  const name = clean(m.nick || u.global_name || u.username || 'Presenter', 60);
+  const avatar = u.avatar ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=64` : '';
+  const sid = randomId();
+  const now = Date.now();
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(now),
+    env.DB.prepare('INSERT INTO sessions (id, user_id, name, avatar, role, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .bind(await sha256(sid), String(u.id || ''), name, avatar, role, now + SESSION_DAYS * 86400_000),
+  ]);
+  const h = new Headers({ location: `${url.origin}/#staff` });
+  h.append('set-cookie', setCookie('bhfm_sess', sid, SESSION_DAYS * 86400));
+  h.append('set-cookie', setCookie('bhfm_state', '', 0));
+  return new Response(null, { status: 302, headers: h });
 }
 
 // ---------- the studio (AzuraCast) ----------
@@ -57,15 +126,17 @@ async function readBody(request) {
   try { return await request.json(); } catch { return {}; }
 }
 
-async function getState(env) {
+async function getState(env, meId = '') {
   const [live, slots, reqs] = await env.DB.batch([
     env.DB.prepare('SELECT k, v FROM live'),
-    env.DB.prepare('SELECT day, hour, show, host FROM slots ORDER BY day, hour'),
+    env.DB.prepare('SELECT day, hour, show, host, host_id FROM slots ORDER BY day, hour'),
     env.DB.prepare('SELECT id, type, song, artist, name, msg, status, created_at FROM requests ORDER BY created_at DESC LIMIT 50'),
   ]);
   const l = {};
   for (const r of live.results) l[r.k] = r.v;
-  return { live: l, slots: slots.results, requests: reqs.results };
+  // Discord ids stay private: a signed-in presenter only learns which shows are theirs
+  const s = slots.results.map(({ host_id, ...r }) => (meId && host_id === meId ? { ...r, mine: true } : r));
+  return { live: l, slots: s, requests: reqs.results };
 }
 
 export async function onRequest({ request, env, params }) {
@@ -75,7 +146,36 @@ export async function onRequest({ request, env, params }) {
 
   try {
     // ---------- public ----------
-    if (path === 'state' && method === 'GET') return json(await getState(env));
+    if (path === 'state' && method === 'GET') {
+      const u = cookie(request, 'bhfm_sess') ? await sessionUser(request, env) : null;
+      return json(await getState(env, u && u.id));
+    }
+
+    // ---------- sign-in ----------
+    if (path === 'auth/login' && method === 'GET') {
+      const url = new URL(request.url);
+      if (!discordReady(env)) return Response.redirect(`${url.origin}/?signin=notsetup#staff`, 302);
+      const state = randomId();
+      const q = new URLSearchParams({ client_id: env.DISCORD_CLIENT_ID, response_type: 'code', scope: 'identify guilds.members.read',
+        redirect_uri: `${url.origin}/api/auth/callback`, state, prompt: 'none' });
+      return new Response(null, { status: 302, headers: {
+        location: `https://discord.com/oauth2/authorize?${q}`, 'set-cookie': setCookie('bhfm_state', state, 600) } });
+    }
+    if (path === 'auth/callback' && method === 'GET') {
+      const url = new URL(request.url);
+      if (!discordReady(env)) return Response.redirect(`${url.origin}/?signin=notsetup#staff`, 302);
+      if (url.searchParams.get('error')) return Response.redirect(`${url.origin}/?signin=cancelled#staff`, 302);
+      return discordCallback(request, env, url);
+    }
+    if (path === 'auth/me' && method === 'GET') {
+      const u = await sessionUser(request, env);
+      return json({ user: u, discord: discordReady(env) });
+    }
+    if (path === 'auth/logout' && method === 'POST') {
+      const sid = cookie(request, 'bhfm_sess');
+      if (sid) await env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(await sha256(sid)).run();
+      return new Response(JSON.stringify({ ok: true }), { headers: { 'content-type': 'application/json', 'set-cookie': setCookie('bhfm_sess', '', 0) } });
+    }
 
     if (path === 'library' && method === 'GET') {
       const words = clean(new URL(request.url).searchParams.get('q'), 80).toLowerCase().split(/\s+/).filter(Boolean);
@@ -131,13 +231,15 @@ export async function onRequest({ request, env, params }) {
 
     // ---------- staff ----------
     if (path.startsWith('staff/')) {
-      if (!env.STAFF_KEY) return json({ error: 'The staff key has not been set up yet. Add STAFF_KEY in Cloudflare.' }, 503);
-      if (!(await isStaff(request, env))) return json({ error: 'Wrong staff key.' }, 401);
+      const me = await whoIs(request, env);
+      if (!me) return json({ error: request.headers.get('x-staff-key') ? 'Wrong staff key.' : 'Please sign in.' }, 401);
+      const isManager = me.role === 'manager';
       const sub = path.slice(6);
 
-      if (sub === 'check' && method === 'POST') return json({ ok: true });
+      if (sub === 'check' && method === 'POST') return json({ ok: true, user: me });
 
       if (sub === 'live' && method === 'PUT') {
+        if (!isManager) return json({ error: 'Only managers can change that.' }, 403);
         const b = await readBody(request);
         const stmts = [];
         for (const k of LIVE_KEYS) {
@@ -153,14 +255,17 @@ export async function onRequest({ request, env, params }) {
       if (sub === 'slots' && method === 'POST') {
         const b = await readBody(request);
         const day = Number(b.day), hour = Number(b.hour), len = Number(b.len);
-        const show = clean(b.show, 60), host = clean(b.host, 60);
+        const show = clean(b.show, 60);
+        // presenters book shows for themselves; managers can book for anyone
+        const host = isManager ? clean(b.host, 60) : me.name;
+        const hostId = isManager ? '' : me.id;
         if (!(day >= 0 && day <= 6 && hour >= 0 && hour <= 23 && len >= 1 && len <= 4) || !show)
           return json({ error: 'Pick a day, an hour, a length of 1 to 4 hours and a show name.' }, 400);
         if (hour + len > 24) return json({ error: 'That runs past midnight. Book the rest on the next day.' }, 400);
         const now = Date.now();
         const stmts = [];
         for (let h = hour; h < hour + len; h++)
-          stmts.push(env.DB.prepare('INSERT INTO slots (day, hour, show, host, booked_at) VALUES (?, ?, ?, ?, ?)').bind(day, h, show, host, now));
+          stmts.push(env.DB.prepare('INSERT INTO slots (day, hour, show, host, booked_at, host_id) VALUES (?, ?, ?, ?, ?, ?)').bind(day, h, show, host, now, hostId));
         try {
           await env.DB.batch(stmts); // one transaction: all hours or none
         } catch {
@@ -172,9 +277,10 @@ export async function onRequest({ request, env, params }) {
       if (sub === 'slots' && method === 'DELETE') {
         const b = await readBody(request);
         const day = Number(b.day), hour = Number(b.hour);
-        const { results } = await env.DB.prepare('SELECT hour, show, host FROM slots WHERE day = ?').bind(day).all();
+        const { results } = await env.DB.prepare('SELECT hour, show, host, host_id FROM slots WHERE day = ?').bind(day).all();
         const at = results.find((r) => r.hour === hour);
         if (!at) return json({ ok: true });
+        if (!isManager && at.host_id !== me.id) return json({ error: 'You can only release your own shows.' }, 403);
         const same = (r) => r && r.show === at.show && r.host === at.host;
         const byHour = Object.fromEntries(results.map((r) => [r.hour, r]));
         let lo = hour, hi = hour;

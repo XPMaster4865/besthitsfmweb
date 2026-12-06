@@ -98,6 +98,25 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .lib button span{display:block;font-weight:400;color:var(--mute);font-size:14px}
 .lib .empty{padding:8px 12px}
 .picked{color:var(--pur)!important;font-weight:700}
+.studio{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:20px;color:#F3ECFF}
+.studio .deck{background:#160A28}
+.onnow .song{margin-top:10px}
+.prog{height:6px;border-radius:3px;background:#2C1A4A;margin:18px 0 8px;overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,#8B2CFF,#FF4FD8);transition:width 1s linear}
+.side{display:grid;gap:16px;align-content:start}
+.stat b{display:block;font-size:24px;font-weight:900;font-style:italic;color:#fff;overflow-wrap:anywhere}.stat span{color:#B9A8D6;font-size:14px}
+.side-link{color:#E9DDFF;font-weight:600}
+.live-on{color:#FF4FD8!important}
+#djWrap{margin-top:20px;border:1px solid #3A1F63;border-radius:18px;overflow:hidden;background:#fff}
+#djFrame{display:block;width:100%;height:min(900px,85vh);border:0}
+.count{font-size:16px;font-style:normal;font-weight:700;color:#fff;background:#9A0FC2;border-radius:999px;padding:2px 10px;vertical-align:middle}
+.count:empty{display:none}
+@media(max-width:860px){.studio{grid-template-columns:minmax(0,1fr)}}
+.discord{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:48px;padding:10px 22px;border-radius:10px;background:#5865F2;color:#fff;font-weight:700;text-decoration:none;justify-self:start}
+.discord:hover{background:#4752C4}
+details summary{cursor:pointer;color:var(--mute);font-weight:600;min-height:44px;display:flex;align-items:center}
+#meAvatar{border-radius:50%}
+.hours .mine b::after{content:' · yours';color:var(--mag);font-weight:700}
 .seg{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:8px}
 .seg legend{font-weight:600;font-size:15px;margin-bottom:6px;padding:0}
 .seg label{display:flex;align-items:center;gap:8px;min-height:44px;padding:8px 16px;border:1px solid var(--line);border-radius:999px;cursor:pointer;background:var(--bg)}
@@ -205,20 +224,51 @@ footer .slogan{margin:0;font-size:20px}
 <main id="staff" hidden>
 <section class="band"><div class="wrap">
 <h1 style="font-size:clamp(32px,5vw,48px)">Staff desk</h1>
-<form id="keyForm" style="max-width:520px;margin-top:20px">
-<p class="note">Enter the staff key to update what's playing, book show slots and manage requests. Ask the station manager for it.</p>
+<div id="signInBox" style="max-width:560px;margin-top:20px;display:grid;gap:14px">
+<p class="note">Presenters and managers sign in with Discord. Your role in the BestHitsFM Discord server decides what you see.</p>
+<a class="discord" href="/api/auth/login">Sign in with Discord</a>
+<p class="msg" id="signInOut" role="status"></p>
+<details><summary>Manager backup: use the staff key</summary>
+<form id="keyForm" style="margin-top:12px">
 <label>Staff key<input id="keyIn" type="password" autocomplete="current-password" required></label>
 <div class="staffbar"><button type="submit">Open staff desk</button><p class="msg" id="keyOut" role="status"></p></div>
-</form>
-<div class="staffbar" id="signedIn" hidden style="margin-top:12px"><p class="note">You're signed in to the staff desk on this device. Changes go live on the site straight away.</p><button class="ghost" type="button" id="signOut">Sign out</button></div>
+</form></details>
+</div>
+<div class="staffbar" id="signedIn" hidden style="margin-top:12px"><img id="meAvatar" alt="" width="40" height="40" hidden><p class="note" id="meLine"></p><button class="ghost" type="button" id="signOut">Sign out</button></div>
 </div></section>
 <div id="staffTools" hidden>
+<!-- Presenter screen: everything needed during a show, in one place -->
+<section class="band" style="padding-top:0"><div class="wrap">
+<div class="studio">
+<div class="deck onnow" aria-live="polite">
+<div class="lbl" id="stMode">On air now</div>
+<div class="song" id="stSong">Waiting for the studio…</div>
+<div class="artist" id="stArtist"></div>
+<div class="prog" aria-hidden="true"><i id="stBar"></i></div>
+<div class="when" id="stTime"></div>
+<div class="next" id="stNext"></div>
+</div>
+<div class="deck side">
+<div class="stat"><b id="stListeners">–</b><span>listening now</span></div>
+<div class="stat"><b id="stShow">Non-Stop</b><span id="stShowWhen">no show booked right now</span></div>
+<div class="stat"><b id="stLater">–</b><span>next show</span></div>
+<button type="button" id="djToggle" aria-expanded="false">Open Web DJ here</button>
+<a class="side-link" id="azDj" target="_blank" rel="noopener">Web DJ in a new tab ↗</a>
+</div>
+</div>
+<div id="djWrap" hidden><iframe id="djFrame" title="Web DJ" allow="microphone; autoplay; clipboard-write"></iframe></div>
+</div></section>
+<section class="band" style="padding-top:0"><div class="wrap">
+<div class="grid2" id="queue">
+<div><h2>Song requests <span class="count" id="cSong"></span></h2><p class="note" style="margin-top:6px">"In the queue" means the studio plays it automatically. The rest are for you to find.</p><ul class="wall" id="queueSong"></ul></div>
+<div><h2>Shout-outs <span class="count" id="cShout"></span></h2><p class="note" style="margin-top:6px">Read them out on air, then mark them.</p><ul class="wall" id="queueShout"></ul></div>
+</div>
+</div></section>
 <section class="band" style="padding-top:0"><div class="wrap grid2">
 <article class="card"><h2>Studio</h2>
 <p class="note" style="margin-top:8px">Playing now updates by itself from the studio (AzuraCast). Sign in there with your own AzuraCast account. Each link opens in a new tab.</p>
 <div class="links">
 <a id="azStation" target="_blank" rel="noopener">Station dashboard <span>music, playlists, queue</span></a>
-<a id="azDj" target="_blank" rel="noopener">Web DJ <span>go live from your browser</span></a>
 <a id="azLogin" target="_blank" rel="noopener">AzuraCast sign-in <span>your own account</span></a>
 </div>
 <p class="note"><b>Going live with Mixxx or BUTT?</b> Use these settings, with the DJ username and password the manager made for you:</p>
@@ -237,12 +287,6 @@ footer .slogan{margin:0;font-size:20px}
 <div class="days" id="sDays" role="group" aria-label="Pick a day to book"></div>
 <p class="msg" id="hoursOut" role="status"></p>
 <ul class="hours" id="hours"></ul>
-</div></section>
-<section class="band" style="padding-top:0"><div class="wrap">
-<div class="grid2" id="queue">
-<div><h2>Song request queue</h2><ul class="wall" id="queueSong"></ul></div>
-<div><h2>Shout-out queue</h2><ul class="wall" id="queueShout"></ul></div>
-</div>
 </div></section>
 </div>
 </main>
@@ -290,8 +334,8 @@ function blocks(d){
   for(let h=0;h<24;h++){
     const s=S.slots[key([d,h])];if(!s)continue;
     const last=out[out.length-1];
-    if(last&&last.end===h&&last.show===s.show&&last.host===s.host)last.end=h+1;
-    else out.push({start:h,end:h+1,show:s.show,host:s.host});
+    if(last&&last.end===h&&last.show===s.show&&last.host===s.host&&last.mine===!!s.mine)last.end=h+1;
+    else out.push({start:h,end:h+1,show:s.show,host:s.host,mine:!!s.mine});
   }
   return out;
 }
@@ -310,9 +354,47 @@ function renderHero(){
   const nx=np&&np.is_online&&np.playing_next&&np.playing_next.song;
   $('nextLine').hidden=!(nx&&(nx.title||nx.text));
   if(nx)$('nextSong').textContent=nx.title?nx.title+(nx.artist?' — '+nx.artist:''):nx.text||'';
+  renderStudio();
   if(L.sotwTitle){$('sotwTitle').textContent=L.sotwTitle;$('sotwArtist').textContent=L.sotwArtist||'';$('sotwNote').textContent=L.sotwNote||''}
   else{$('sotwTitle').textContent='To be announced';$('sotwArtist').textContent='';$('sotwNote').textContent='Every week our presenters pick one track to champion. Check back soon.'}
 }
+// ---------- presenter screen ----------
+const mmss=s=>{s=Math.max(0,Math.round(s||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+function nextShow(onlyMine){
+  const n=now();
+  for(let k=0;k<8;k++){const d=(n.day+k)%7;const b=blocks(d).find(x=>(k>0||x.start>n.hour||(onlyMine&&x.end>n.hour))&&(!onlyMine||x.mine));if(b)return{b,d,k}}
+  return null;
+}
+function renderStudio(){
+  const np=S.np,n=now(),cur=blocks(n.day).find(x=>n.hour>=x.start&&n.hour<x.end);
+  const on=np&&np.is_online,np0=on&&np.now_playing,song=np0&&np0.song;
+  const live=on&&np.live&&np.live.is_live;
+  $('stMode').textContent=!np?'Connecting to the studio…':!on?'Off air':live?'LIVE: '+(np.live.streamer_name||'a presenter'):'On air now · AutoDJ';
+  $('stMode').classList.toggle('live-on',!!live);
+  $('stSong').textContent=song?(song.title||song.text):!np?'Waiting for the studio…':'The stream is off air';
+  $('stArtist').textContent=song?song.artist||'':'';
+  const nx=on&&np.playing_next&&np.playing_next.song;
+  $('stNext').innerHTML=nx?'Up next: <b>'+esc(nx.title||nx.text)+(nx.artist?' — '+esc(nx.artist):'')+'</b>':'';
+  $('stListeners').textContent=on&&np.listeners?String(np.listeners.current??np.listeners.total??0):'–';
+  $('stShow').textContent=cur?cur.show:'Non-Stop';
+  $('stShowWhen').textContent=cur?(cur.host?'with '+cur.host+' · ':'')+fmtH(cur.start)+'–'+fmtH(cur.end):'no show booked right now';
+  // presenters see their own next show; managers see the station's next show
+  const mine=!!(S.me&&S.me.role==='presenter'),ns=nextShow(mine),lbl=mine?'your next show':'next show';
+  const onNow=ns&&ns.k===0&&ns.b.start<=n.hour;
+  $('stLater').textContent=ns?ns.b.show:mine?'None booked yet':'Nothing booked';
+  $('stLater').nextElementSibling.textContent=!ns?(mine?'your next show · book one below':lbl)
+    :onNow?'your show is on now, until '+fmtH(ns.b.end):lbl+' · '+(ns.k===0?'today':ns.k===1?'tomorrow':ns.k===7?'next '+DAYS[ns.d]:DAYS[ns.d])+' '+fmtH(ns.b.start);
+  tick();
+}
+function tick(){
+  const np0=S.np&&S.np.is_online&&S.np.now_playing;
+  if(!np0||!np0.duration){$('stBar').style.width='0';$('stTime').textContent='';return}
+  const el=Math.min(np0.duration,(Date.now()/1000)-(np0.played_at||0));
+  $('stBar').style.width=(100*el/np0.duration).toFixed(1)+'%';
+  $('stTime').textContent=mmss(el)+' / '+mmss(np0.duration)+' · '+mmss(np0.duration-el)+' left';
+}
+setInterval(()=>{if(!$('staffTools').hidden)tick()},1000);
+
 function renderSched(){
   dayTabs($('days'),S.day,d=>{S.day=d;renderSched()});
   const n=now(),bs=blocks(S.day),isT=S.day===n.day;
@@ -330,25 +412,41 @@ function renderReqs(){
   const songs=S.reqs.filter(r=>r.type!=='shoutout'),shouts=S.reqs.filter(r=>r.type==='shoutout');
   fill($('wallSong'),songs.slice(0,6),false,'No song requests yet. Be the first!');
   fill($('wallShout'),shouts.slice(0,6),false,'No shout-outs yet. Send one!');
-  fill($('queueSong'),songs,true,'No song requests yet.');
-  fill($('queueShout'),shouts,true,'No shout-outs yet.');
+  // presenter view: still-to-do first, newest first within each group
+  const todo=r=>r.status==='played'?1:0,ord=(a,b)=>todo(a)-todo(b)||b.created_at-a.created_at;
+  const qs=songs.slice().sort(ord),qo=shouts.slice().sort(ord);
+  fill($('queueSong'),qs,true,'No song requests yet.');
+  fill($('queueShout'),qo,true,'No shout-outs yet.');
+  const ns=songs.filter(r=>r.status==='new').length,no=shouts.filter(r=>r.status!=='played').length;
+  $('cSong').textContent=ns?ns+' to find':'';$('cShout').textContent=no?no+' to read':'';
+  document.title=(!$('staffTools').hidden&&ns+no?'('+(ns+no)+') ':'')+'BestHitsFM';
 }
 function renderHours(){
   dayTabs($('sDays'),S.sDay,d=>{S.sDay=d;S.bookAt=null;renderHours()});
   let html='';
   for(let h=0;h<24;h++){
     const s=S.slots[key([S.sDay,h])];
-    html+=`<li><span class="tm">${fmtH(h)}</span>`+(s?`<span><b>${esc(s.show)}</b>${s.host?' with '+esc(s.host):''}</span><span class="acts"><button class="ghost" data-rel="${h}">Release</button></span>`
+    const mgr=isMgr(),canRel=s&&(mgr||s.mine);
+    html+=`<li class="${s&&s.mine?'mine':''}"><span class="tm">${fmtH(h)}</span>`+(s?`<span><b>${esc(s.show)}</b>${s.host?' with '+esc(s.host):''}</span><span class="acts">${canRel?`<button class="ghost" data-rel="${h}">Release</button>`:''}</span>`
       :`<span class="free">Free · Non-Stop</span><span class="acts"><button class="ghost" data-book="${h}">Book</button></span>`);
-    if(S.bookAt===h)html+=`<form data-bf="${h}"><div class="row"><label>Show name<input name="show" required maxlength="60"></label><label>Presenter<input name="host" required maxlength="60"></label><label>Hours<select name="len">${[1,2,3,4].map(n=>`<option>${n}</option>`).join('')}</select></label></div><div class="staffbar"><button type="submit">Book ${DAYS[S.sDay]} ${fmtH(h)}</button><button type="button" class="ghost" data-cancel="1">Cancel</button><p class="msg" role="status"></p></div></form>`;
+    if(S.bookAt===h)html+=`<form data-bf="${h}"><div class="row"><label>Show name<input name="show" required maxlength="60"></label>${mgr?'<label>Presenter<input name="host" required maxlength="60"></label>':`<p class="note" style="align-self:end">Presenter: <b>${esc(S.me&&S.me.name)}</b></p>`}<label>Hours<select name="len">${[1,2,3,4].map(n=>`<option>${n}</option>`).join('')}</select></label></div><div class="staffbar"><button type="submit">Book ${DAYS[S.sDay]} ${fmtH(h)}</button><button type="button" class="ghost" data-cancel="1">Cancel</button><p class="msg" role="status"></p></div></form>`;
     html+='</li>';
   }
   $('hours').innerHTML=html;
   const f=$('hours').querySelector('form input');if(f)f.focus();
 }
-function staffOn(on){
-  $('keyForm').hidden=on;$('signedIn').hidden=!on;$('staffTools').hidden=!on;
-  if(on){const L=S.live;$('swSong').value=L.sotwTitle||'';$('swArtist').value=L.sotwArtist||'';$('swNote').value=L.sotwNote||'';renderHours()}
+const isMgr=()=>!!(S.me&&S.me.role==='manager');
+function staffOn(on,me){
+  S.me=on?me||S.me:null;
+  $('signInBox').hidden=on;$('signedIn').hidden=!on;$('staffTools').hidden=!on;
+  if(on){
+    const m=S.me||{},mgr=isMgr();
+    $('meLine').innerHTML='Signed in as <b>'+esc(m.name||'staff')+'</b> · '+(mgr?'Manager':'Presenter');
+    $('meAvatar').hidden=!m.avatar;if(m.avatar)$('meAvatar').src=m.avatar;
+    $('swForm').closest('article').hidden=!mgr; // song of the week: managers only
+    const L=S.live;$('swSong').value=L.sotwTitle||'';$('swArtist').value=L.sotwArtist||'';$('swNote').value=L.sotwNote||'';
+    renderHours();renderStudio();renderReqs();
+  }else document.title='BestHitsFM';
 }
 
 async function load(){
@@ -406,12 +504,28 @@ $('playBtn').addEventListener('click',async()=>{
 radio.addEventListener('error',()=>{if(radio.getAttribute('src')){playUI(false);$('playOut').textContent='The stream stopped. Press Listen live to reconnect.'}});
 $('vol').addEventListener('input',e=>{radio.volume=+e.target.value});
 
+$('djToggle').addEventListener('click',()=>{
+  const open=$('djWrap').hidden;
+  if(open&&!$('djFrame').src)$('djFrame').src=AZ+'/public/'+STATION+'/dj'; // load only when first opened
+  $('djWrap').hidden=!open;$('djToggle').setAttribute('aria-expanded',open);
+  $('djToggle').textContent=open?'Hide Web DJ':'Open Web DJ here';
+});
 $('azStation').href=AZ+'/station/1';
 $('azDj').href=AZ+'/public/'+STATION+'/dj';
 $('azLogin').href=AZ+'/login';
 $('djHost').textContent=AZ.replace(/^https?:\/\//,'');
 
-if(S.staffKey)api('staff/check',{method:'POST'}).then(()=>staffOn(true)).catch(()=>{S.staffKey='';try{sessionStorage.removeItem('bhfm-staff')}catch(_){}});
+// Signed in already? A Discord session first, then the manager backup key.
+(async()=>{
+  const why={notpresenter:"You're signed in to Discord, but you don't have the Presenter or Manager role in the BestHitsFM server. Ask a manager to give you one.",
+    notmember:"Your Discord account isn't in the BestHitsFM Discord server. Join it, then try again.",
+    notsetup:"Discord sign-in isn't set up yet. A manager needs to add the Discord settings in Cloudflare.",
+    cancelled:'Sign-in was cancelled.',expired:'That sign-in took too long. Please try again.',discord:"Discord didn't answer. Please try again."};
+  const sp=new URLSearchParams(location.search).get('signin');
+  if(sp){$('signInOut').textContent=why[sp]||'Sign-in failed. Please try again.';history.replaceState(null,'',location.pathname+location.hash)}
+  try{const d=await api('auth/me');if(d.user){staffOn(true,d.user);load();return}}catch(_){}
+  if(S.staffKey)api('staff/check',{method:'POST'}).then(d=>{staffOn(true,d.user);load()}).catch(()=>{S.staffKey='';try{sessionStorage.removeItem('bhfm-staff')}catch(_){}});
+})();
 
 const rqType=()=>($('reqForm').querySelector('input[name=rqType]:checked')||{}).value||'song';
 function setType(){
@@ -480,10 +594,14 @@ $('reqForm').addEventListener('submit',async e=>{
 
 $('keyForm').addEventListener('submit',async e=>{
   e.preventDefault();S.staffKey=$('keyIn').value;
-  try{await api('staff/check',{method:'POST'});try{sessionStorage.setItem('bhfm-staff',S.staffKey)}catch(_){}$('keyIn').value='';$('keyOut').textContent='';staffOn(true)}
+  try{const d=await api('staff/check',{method:'POST'});try{sessionStorage.setItem('bhfm-staff',S.staffKey)}catch(_){}$('keyIn').value='';$('keyOut').textContent='';staffOn(true,d.user)}
   catch(err){S.staffKey='';$('keyOut').textContent=err.message}
 });
-$('signOut').addEventListener('click',()=>{S.staffKey='';try{sessionStorage.removeItem('bhfm-staff')}catch(_){}staffOn(false)});
+$('signOut').addEventListener('click',async()=>{
+  S.staffKey='';try{sessionStorage.removeItem('bhfm-staff')}catch(_){}
+  try{await api('auth/logout',{method:'POST'})}catch(_){}
+  staffOn(false);load();
+});
 
 async function saveLive(body,out){
   try{await api('staff/live',{method:'PUT',body});$(out).textContent='Saved. It is live on the site.';load()}
@@ -504,7 +622,7 @@ $('hours').addEventListener('click',async e=>{
 $('hours').addEventListener('submit',async e=>{
   e.preventDefault();const f=e.target,out=f.querySelector('.msg'),btn=f.querySelector('button[type=submit]');
   btn.disabled=true;out.textContent='Booking…';
-  try{await api('staff/slots',{method:'POST',body:{day:S.sDay,hour:+f.dataset.bf,len:+f.len.value,show:f.show.value.trim(),host:f.host.value.trim()}});S.bookAt=null;$('hoursOut').textContent='Booked. It is on the public schedule now.';await load();renderHours()}
+  try{await api('staff/slots',{method:'POST',body:{day:S.sDay,hour:+f.dataset.bf,len:+f.len.value,show:f.show.value.trim(),host:f.host?f.host.value.trim():''}});S.bookAt=null;$('hoursOut').textContent='Booked. It is on the public schedule now.';await load();renderHours()}
   catch(err){out.textContent=err.message;btn.disabled=false}
 });
 $('queue').addEventListener('click',async e=>{

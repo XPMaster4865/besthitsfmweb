@@ -26,6 +26,24 @@ The BestHitsFM station website. It runs on Cloudflare Pages, and its data is sto
 
 From then on, every push to the `main` branch updates the site automatically.
 
+## Staff sign-in with Discord
+
+Presenters and managers sign in with Discord. Their role in the BestHitsFM Discord server decides what they see: presenters get the presenter screen, the request and shout-out queues, and can book or release their own shows; managers can also book for anyone, release any show and set the song of the week. The `STAFF_KEY` still works as a manager backup.
+
+1. In the [Discord Developer Portal](https://discord.com/developers/applications), open your app (the bot's app is fine) → **OAuth2**. Copy the **Client ID**, reset and copy the **Client Secret**, and under **Redirects** add `https://besthitsfmweb.pages.dev/api/auth/callback`.
+2. In Discord, turn on **Developer Mode** (User Settings → Advanced). Right-click your server → **Copy Server ID**. In Server Settings → Roles, right-click the presenter role and the manager role → **Copy Role ID**.
+3. In Cloudflare → besthitsfmweb → **Settings → Variables and Secrets**, add:
+
+| Name | Type | Value |
+| --- | --- | --- |
+| `DISCORD_CLIENT_ID` | Text | the Client ID |
+| `DISCORD_CLIENT_SECRET` | Secret | the Client Secret |
+| `DISCORD_GUILD_ID` | Text | the Server ID |
+| `DISCORD_PRESENTER_ROLE` | Text | the presenter Role ID |
+| `DISCORD_MANAGER_ROLE` | Text | the manager Role ID |
+
+4. Redeploy once (Deployments → Retry deployment).
+
 ## Changing things
 
 - **Time zone:** schedule times use `Europe/London`. To change it, edit `const TZ` near the top of the script in `public/index.html`.
