@@ -103,7 +103,14 @@ export async function onRequest({ request, env, params }) {
 
       // A song picked from our library goes straight into the studio queue.
       let status = 'new', queued = false, already = false;
-      if (trackId && env.AZURACAST_KEY) {
+      if (trackId && b.queued === true) {
+        // the listener's browser already sent it to AzuraCast's own request system
+        status = 'queued'; queued = true;
+        try {
+          const t = (await azLibrary(env)).find((x) => x.id === trackId);
+          if (t) { song = clean(t.title, 100) || song; artist = clean(t.artist, 100) || artist; }
+        } catch { /* keep what the listener sent */ }
+      } else if (trackId && env.AZURACAST_KEY) {
         const dup = await env.DB.prepare("SELECT COUNT(*) AS n FROM requests WHERE track_id = ? AND status = 'queued' AND created_at > ?")
           .bind(trackId, Date.now() - 30 * 60_000).first();
         if (dup && dup.n > 0) { already = true; status = 'queued'; }

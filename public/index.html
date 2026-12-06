@@ -455,8 +455,21 @@ $('reqForm').addEventListener('submit',async e=>{
   if(type==='shoutout'&&!body.msg){out.textContent='Write your shout-out.';return}
   $('rqBtn').disabled=true;
   try{
+    // A song picked from our music goes straight to the studio's own request system (AzuraCast).
+    let studioSaid='';
+    if(body.trackId){
+      try{
+        const sr=await fetch(AZ+'/api/station/'+STATION+'/request/'+encodeURIComponent(body.trackId),{method:'POST',headers:{accept:'application/json'}});
+        const sd=await sr.json().catch(()=>({}));
+        if(sr.ok&&sd.success!==false)body.queued=true;else studioSaid=sd.formatted_message||sd.message||'';
+      }catch(_){}
+    }
     const r=await api('requests',{method:'POST',body});
-    out.textContent=type==='shoutout'?'Shout-out sent. Listen out for it!':r.queued?'Done! Your song is in the queue and plays soon.':r.already?'That song is already in the queue. Keep listening!':'Request sent. The presenter will see it.';
+    out.textContent=type==='shoutout'?'Shout-out sent. Listen out for it!'
+      :r.queued?'Done! Your song is in the studio queue and plays soon.'
+      :r.already?'That song is already in the queue. Keep listening!'
+      :studioSaid?'The studio said: '+studioSaid.replace(/<[^>]*>/g,'')+' We passed it to the presenter instead.'
+      :'Request sent. The presenter will see it.';
     ['rqSong','rqArtist','rqMsg','libQ'].forEach(i=>$(i).value='');pick(null);load()}
   catch(err){out.textContent=err.message}
   $('rqBtn').disabled=false;
