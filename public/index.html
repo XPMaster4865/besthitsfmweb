@@ -462,7 +462,10 @@ $('reqForm').addEventListener('submit',async e=>{
         const sr=await fetch(AZ+'/api/station/'+STATION+'/request/'+encodeURIComponent(body.trackId),{method:'POST',headers:{accept:'application/json'}});
         const sd=await sr.json().catch(()=>({}));
         if(sr.ok&&sd.success!==false)body.queued=true;else studioSaid=sd.formatted_message||sd.message||'';
-      }catch(_){}
+      }catch(_){
+        // AzuraCast's refusals can't be read from another site; the usual reason is its one-request-every-few-minutes rule
+        studioSaid='It takes one request every few minutes from each listener, or this song was played or asked for recently.';
+      }
     }
     const r=await api('requests',{method:'POST',body});
     out.textContent=type==='shoutout'?'Shout-out sent. Listen out for it!'
