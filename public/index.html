@@ -45,13 +45,17 @@ a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,
 .eq.idle span{animation:none;height:8%}
 @keyframes bounce{0%{height:12%}100%{height:var(--h)}}
 @media (prefers-reduced-motion:reduce){.eq span{animation:none;height:var(--h)}}
-.song{font-size:clamp(26px,3.5vw,36px);font-weight:900;font-style:italic;line-height:1.1;color:#fff}
+.song{font-size:clamp(26px,3.5vw,36px);font-weight:900;font-style:italic;line-height:1.1;color:#fff;overflow-wrap:anywhere}
 .artist{font-size:19px;color:#E9DDFF}
 .player{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:20px}
 .player button{display:inline-flex;align-items:center;gap:10px;font-size:18px;padding:12px 22px;border-radius:999px;background:linear-gradient(90deg,#8B2CFF,#D63BFF);box-shadow:0 0 18px #B14DFF88}
 .player button:hover{background:linear-gradient(90deg,#7A1FEF,#C52BEF)}
 .vol{display:flex;align-items:center;gap:10px;color:#B9A8D6;font-size:14px}
-.vol input{width:120px;min-height:0;padding:0;border:0;background:none;accent-color:#E06BFF}
+.vol input{-webkit-appearance:none;appearance:none;width:130px;height:24px;min-height:0;padding:0;border:0;background:transparent;cursor:pointer}
+.vol input::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(90deg,#8B2CFF,#FF4FD8)}
+.vol input::-moz-range-track{height:6px;border-radius:3px;background:linear-gradient(90deg,#8B2CFF,#FF4FD8)}
+.vol input::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;margin-top:-6px;border-radius:50%;background:#fff;box-shadow:0 0 8px #E06BFF}
+.vol input::-moz-range-thumb{width:18px;height:18px;border:0;border-radius:50%;background:#fff;box-shadow:0 0 8px #E06BFF}
 .next{margin-top:10px;color:#E9DDFF}.next b{color:#fff}
 .links{display:grid;gap:10px;margin:16px 0}
 .links a{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;border:1px solid var(--line);border-radius:12px;color:var(--ink);text-decoration:none;font-weight:700;min-height:44px}
