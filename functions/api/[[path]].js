@@ -44,9 +44,11 @@ const discordReady = (env) => !!(env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SEC
 async function sessionUser(request, env) {
   const sid = cookie(request, 'bhfm_sess');
   if (!sid || !/^[0-9a-f]{64}$/.test(sid)) return null;
-  const row = await env.DB.prepare('SELECT user_id, name, avatar, role, expires_at FROM sessions WHERE id = ?').bind(await sha256(sid)).first();
+  const row = await env.DB.prepare(`SELECT s.user_id, s.name, s.avatar, s.role, s.expires_at, p.username, p.display_name, p.presenter_name
+    FROM sessions s LEFT JOIN presenters p ON p.user_id = s.user_id WHERE s.id = ?`).bind(await sha256(sid)).first();
   if (!row || row.expires_at < Date.now()) return null;
-  return { id: row.user_id, name: row.name, avatar: row.avatar, role: row.role };
+  return { id: row.user_id, name: row.name, avatar: row.avatar, role: row.role,
+    username: row.username || '', displayName: row.display_name || row.name, presenterName: row.presenter_name || row.name };
 }
 
 // Who is asking: a signed-in Discord user, or the backup staff key (treated as a manager).
@@ -92,8 +94,13 @@ async function discordCallback(request, env, url) {
   const avatar = u.avatar ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=64` : '';
   const sid = randomId();
   const now = Date.now();
+  const username = clean(u.username || '', 40), display = clean(u.global_name || u.username || '', 60);
   await env.DB.batch([
     env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(now),
+    // remember their Discord username and display name; the presenter name starts as the display name and they can change it
+    env.DB.prepare(`INSERT INTO presenters (user_id, username, display_name, presenter_name, updated_at) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET username = excluded.username, display_name = excluded.display_name, updated_at = excluded.updated_at`)
+      .bind(String(u.id || ''), username, display, name, now),
     env.DB.prepare('INSERT INTO sessions (id, user_id, name, avatar, role, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
       .bind(await sha256(sid), String(u.id || ''), name, avatar, role, now + SESSION_DAYS * 86400_000),
   ]);
@@ -136,16 +143,23 @@ async function readBody(request) {
   try { return await request.json(); } catch { return {}; }
 }
 
-async function getState(env, meId = '') {
-  const [live, slots, reqs] = await env.DB.batch([
+// today's date at the station, as YYYY-MM-DD
+const stationToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date());
+
+async function getState(env, me = null) {
+  const meId = me && me.id;
+  const [, live, slots, reqs] = await env.DB.batch([
+    env.DB.prepare("DELETE FROM slots WHERE date != '' AND date < ?").bind(stationToday()), // one-off shows that are over
     env.DB.prepare('SELECT k, v FROM live'),
-    env.DB.prepare('SELECT day, hour, show, host, host_id FROM slots ORDER BY day, hour'),
+    env.DB.prepare('SELECT day, hour, date, show, host, host_id, booked_by FROM slots ORDER BY date, day, hour'),
     env.DB.prepare('SELECT id, type, song, artist, name, msg, status, created_at FROM requests ORDER BY created_at DESC LIMIT 50'),
   ]);
   const l = {};
   for (const r of live.results) l[r.k] = r.v;
   // Discord ids stay private: a signed-in presenter only learns which shows are theirs
-  const s = slots.results.map(({ host_id, ...r }) => (meId && host_id === meId ? { ...r, mine: true } : r));
+  // (who booked it, by Discord username, is shown to managers only)
+  const s = slots.results.map(({ host_id, booked_by, ...r }) => ({ ...r,
+    ...(meId && host_id === meId ? { mine: true } : {}), ...(me && me.role === 'manager' && booked_by ? { bookedBy: booked_by } : {}) }));
   return { live: l, slots: s, requests: reqs.results };
 }
 
@@ -158,7 +172,7 @@ export async function onRequest({ request, env, params }) {
     // ---------- public ----------
     if (path === 'state' && method === 'GET') {
       const u = cookie(request, 'bhfm_sess') ? await sessionUser(request, env) : null;
-      return json(await getState(env, u && u.id));
+      return json(await getState(env, u));
     }
 
     // ---------- sign-in ----------
@@ -248,6 +262,25 @@ export async function onRequest({ request, env, params }) {
 
       if (sub === 'check' && method === 'POST') return json({ ok: true, user: me });
 
+      // your presenter name: what the schedule shows for your shows
+      if (sub === 'me' && method === 'PUT') {
+        if (!me.id) return json({ error: 'Sign in with Discord to set a presenter name.' }, 400);
+        const pn = clean((await readBody(request)).presenterName, 60);
+        if (!pn) return json({ error: 'Add your presenter name.' }, 400);
+        await env.DB.batch([
+          env.DB.prepare('UPDATE presenters SET presenter_name = ?, updated_at = ? WHERE user_id = ?').bind(pn, Date.now(), me.id),
+          env.DB.prepare('UPDATE slots SET host = ? WHERE host_id = ?').bind(pn, me.id), // your booked shows follow the new name
+        ]);
+        return json({ ok: true, presenterName: pn });
+      }
+
+      // managers can book for any presenter who has signed in once
+      if (sub === 'presenters' && method === 'GET') {
+        if (!isManager) return json({ error: 'Only managers can see that.' }, 403);
+        const { results } = await env.DB.prepare('SELECT user_id AS id, presenter_name AS name, username FROM presenters ORDER BY presenter_name').all();
+        return json({ presenters: results });
+      }
+
       if (sub === 'live' && method === 'PUT') {
         if (!isManager) return json({ error: 'Only managers can change that.' }, 403);
         const b = await readBody(request);
@@ -264,18 +297,35 @@ export async function onRequest({ request, env, params }) {
 
       if (sub === 'slots' && method === 'POST') {
         const b = await readBody(request);
-        const day = Number(b.day), hour = Number(b.hour), len = Number(b.len);
-        const show = clean(b.show, 60);
-        // presenters book shows for themselves; managers can book for anyone
-        const host = isManager ? clean(b.host, 60) : me.name;
-        const hostId = isManager ? '' : me.id;
-        if (!(day >= 0 && day <= 6 && hour >= 0 && hour <= 23 && len >= 1 && len <= 4) || !show)
-          return json({ error: 'Pick a day, an hour, a length of 1 to 4 hours and a show name.' }, 400);
+        const hour = Number(b.hour), len = Number(b.len), weekly = b.weekly === true;
+        const date = /^\d{4}-\d{2}-\d{2}$/.test(String(b.date)) ? String(b.date) : '';
+        if (!date) return json({ error: 'Pick a date.' }, 400);
+        if (date < stationToday()) return json({ error: 'That date has already gone.' }, 400);
+        const day = (new Date(date + 'T12:00:00Z').getUTCDay() + 6) % 7; // Monday is 0
+        // presenters book shows for themselves under their presenter name; managers can also book for another presenter
+        let host = me.presenterName || me.name, hostId = me.id;
+        if (isManager && b.hostId && b.hostId !== me.id) {
+          const p = await env.DB.prepare('SELECT user_id, presenter_name FROM presenters WHERE user_id = ?').bind(String(b.hostId)).first();
+          if (!p) return json({ error: "That presenter hasn't signed in to the site yet." }, 400);
+          host = p.presenter_name; hostId = p.user_id;
+        } else if (!me.id) { // the staff key has no Discord account, so it names the presenter
+          host = clean(b.host, 60);
+          if (!host) return json({ error: 'Add the presenter name.' }, 400);
+        }
+        const show = clean(b.show, 60) || `${host}'s Show`;
+        const bookedBy = me.id ? `@${me.username || me.name}` : 'staff key';
+        if (!(day >= 0 && day <= 6 && hour >= 0 && hour <= 23 && len >= 1 && len <= 4))
+          return json({ error: 'Pick a date, a start time and a length of 1 to 4 hours.' }, 400);
         if (hour + len > 24) return json({ error: 'That runs past midnight. Book the rest on the next day.' }, 400);
+        // clashes: a weekly show clashes with anything at that weekday and hour; a one-off clashes with weekly shows and that date
+        const clash = await env.DB.prepare(`SELECT COUNT(*) AS n FROM slots WHERE day = ? AND hour >= ? AND hour < ?
+          AND (date = '' OR ${weekly ? 'date >= ?' : 'date = ?'})`).bind(day, hour, hour + len, weekly ? stationToday() : date).first();
+        if (clash && clash.n > 0) return json({ error: 'Part of that time is already booked.' }, 409);
         const now = Date.now();
         const stmts = [];
         for (let h = hour; h < hour + len; h++)
-          stmts.push(env.DB.prepare('INSERT INTO slots (day, hour, show, host, booked_at, host_id) VALUES (?, ?, ?, ?, ?, ?)').bind(day, h, show, host, now, hostId));
+          stmts.push(env.DB.prepare('INSERT INTO slots (day, hour, date, show, host, booked_at, host_id, booked_by_id, booked_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+            .bind(day, h, weekly ? '' : date, show, host, now, hostId, me.id || '', bookedBy));
         try {
           await env.DB.batch(stmts); // one transaction: all hours or none
         } catch {
@@ -286,8 +336,8 @@ export async function onRequest({ request, env, params }) {
 
       if (sub === 'slots' && method === 'DELETE') {
         const b = await readBody(request);
-        const day = Number(b.day), hour = Number(b.hour);
-        const { results } = await env.DB.prepare('SELECT hour, show, host, host_id FROM slots WHERE day = ?').bind(day).all();
+        const day = Number(b.day), hour = Number(b.hour), date = /^\d{4}-\d{2}-\d{2}$/.test(String(b.date)) ? String(b.date) : '';
+        const { results } = await env.DB.prepare('SELECT hour, show, host, host_id FROM slots WHERE day = ? AND date = ?').bind(day, date).all();
         const at = results.find((r) => r.hour === hour);
         if (!at) return json({ ok: true });
         if (!isManager && at.host_id !== me.id) return json({ error: 'You can only release your own shows.' }, 403);
@@ -296,7 +346,7 @@ export async function onRequest({ request, env, params }) {
         let lo = hour, hi = hour;
         while (same(byHour[lo - 1])) lo--;
         while (same(byHour[hi + 1])) hi++;
-        await env.DB.prepare('DELETE FROM slots WHERE day = ? AND hour BETWEEN ? AND ?').bind(day, lo, hi).run();
+        await env.DB.prepare('DELETE FROM slots WHERE day = ? AND date = ? AND hour BETWEEN ? AND ?').bind(day, date, lo, hi).run();
         return json({ ok: true });
       }
 

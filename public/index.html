@@ -125,6 +125,8 @@ details summary{cursor:pointer;color:var(--mute);font-weight:600;min-height:44px
 .seg label:has(input:checked){border-color:var(--btn);background:var(--btn);color:#fff}
 .seg label:has(input:focus-visible){outline:3px solid #E06BFF;outline-offset:2px}
 .staffbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.pn{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end;margin-top:24px;padding-top:18px;border-top:1px solid var(--line)}.pn .note,.pn .msg{grid-column:1/-1;margin:0}
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:22px;width:min(560px,92vw);box-shadow:0 0 40px #8B2CFF55}dialog::backdrop{background:#0B0614cc}dialog form{display:grid;gap:14px}dialog h3{margin:0}.tick{display:flex;gap:10px;align-items:center}.tick input{width:auto;min-height:0;accent-color:var(--btn);transform:scale(1.3)}
 .hours{list-style:none;margin:0;padding:0}
 .hours li{display:grid;grid-template-columns:6em minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
 .hours .tm{font-weight:700;white-space:nowrap}
@@ -283,11 +285,21 @@ footer .slogan{margin:0;font-size:20px}
 </form></article>
 </div></section>
 <section class="band" style="padding-top:0"><div class="wrap card">
-<h2>Book a slot</h2>
-<p class="note" style="margin-top:8px">Pick a day, then book a free hour for your show. Bookings repeat every week until someone releases them, and they show on the public schedule straight away.</p>
-<div class="days" id="sDays" role="group" aria-label="Pick a day to book"></div>
-<p class="msg" id="hoursOut" role="status"></p>
+<h2>Shows</h2>
+<p class="note" style="margin-top:8px">Book a one-off show, or tick "Repeat every week". Shows appear on the public schedule straight away.</p>
+<div class="staffbar" style="margin:16px 0"><button type="button" id="bookBtn">Book a show</button><p class="msg" id="hoursOut" role="status"></p></div>
 <ul class="hours" id="hours"></ul>
+<form id="pnForm" class="pn" hidden><label>Your presenter name<input id="pnIn" required maxlength="60"></label><button type="submit" class="ghost">Save</button><p class="note" id="pnWho"></p><p class="msg" id="pnOut" role="status"></p></form>
+<dialog id="bookDlg" aria-labelledby="bookTitle"><form id="bookForm">
+<h3 id="bookTitle">Book a show</h3>
+<div class="row"><label>Date<input type="date" id="bkDate" required></label><label>Start time<select id="bkHour"></select></label><label>Length<select id="bkLen"><option value="1">1 hour</option><option value="2">2 hours</option><option value="3">3 hours</option><option value="4">4 hours</option></select></label></div>
+<label class="tick"><input type="checkbox" id="bkWeekly"> Repeat every week</label>
+<label>Show name <span class="note">(optional)</span><input id="bkShow" maxlength="60"></label>
+<label id="bkHostWrap" hidden>Presenter<select id="bkHostSel"></select></label>
+<label id="bkHostTxt" hidden>Presenter<input id="bkHost" maxlength="60"></label>
+<p class="note" id="bkWho"></p>
+<div class="staffbar"><button type="submit">Book it</button><button type="button" class="ghost" id="bkCancel">Cancel</button><p class="msg" id="bkOut" role="status"></p></div>
+</form></dialog>
 </div></section>
 </div>
 </main>
@@ -311,7 +323,11 @@ function now(){const p={};for(const x of new Intl.DateTimeFormat('en-GB',{timeZo
 const fmtH=h=>String(h%24).padStart(2,'0')+':00';
 const ago=ms=>{const m=Math.round((Date.now()-ms)/60000);return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':Math.round(m/1440)+' d ago'};
 const key=id=>'d'+id[0]+'-h'+id[1];
-const S={live:{},slots:{},reqs:[],np:null,live$:false,day:now().day,sDay:now().day,bookAt:null,staffKey:'',loaded:false};
+const todayStr=()=>new Intl.DateTimeFormat('en-CA',{timeZone:TZ}).format(new Date()); // YYYY-MM-DD at the station
+function dateFor(d){const t=new Date(todayStr()+'T12:00:00Z');t.setUTCDate(t.getUTCDate()+(d-now().day+7)%7);return t.toISOString().slice(0,10)} // the next date (today or later) on that weekday
+const niceDate=v=>new Date(v+'T12:00:00Z').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'});
+const dayOf=v=>(new Date(v+'T12:00:00Z').getUTCDay()+6)%7;
+const S={live:{},slots:{},reqs:[],np:null,live$:false,day:now().day,staffKey:'',loaded:false};
 try{S.staffKey=sessionStorage.getItem('bhfm-staff')||''}catch(_){}
 $('tzNote').textContent='Times are station time ('+TZ.replace('_',' ')+'). Hours with no show are BestHitsFM Non-Stop.';
 $('eq').innerHTML=Array.from({length:28},(_,i)=>`<span style="--d:${(-(i*0.37)%1.1).toFixed(2)}s;--h:${30+((i*53)%70)}%"></span>`).join('');
@@ -422,19 +438,14 @@ function renderReqs(){
   $('cSong').textContent=ns?ns+' to find':'';$('cShout').textContent=no?no+' to read':'';
   document.title=(!$('staffTools').hidden&&ns+no?'('+(ns+no)+') ':'')+'BestHitsFM';
 }
-function renderHours(){
-  dayTabs($('sDays'),S.sDay,d=>{S.sDay=d;S.bookAt=null;renderHours()});
-  let html='';
-  for(let h=0;h<24;h++){
-    const s=S.slots[key([S.sDay,h])];
-    const mgr=isMgr(),canRel=s&&(mgr||s.mine);
-    html+=`<li class="${s&&s.mine?'mine':''}"><span class="tm">${fmtH(h)}</span>`+(s?`<span><b>${esc(s.show)}</b>${s.host?' with '+esc(s.host):''}</span><span class="acts">${canRel?`<button class="ghost" data-rel="${h}">Release</button>`:''}</span>`
-      :`<span class="free">Free · Non-Stop</span><span class="acts"><button class="ghost" data-book="${h}">Book</button></span>`);
-    if(S.bookAt===h)html+=`<form data-bf="${h}"><div class="row"><label>Show name<input name="show" required maxlength="60"></label>${mgr?'<label>Presenter<input name="host" required maxlength="60"></label>':`<p class="note" style="align-self:end">Presenter: <b>${esc(S.me&&S.me.name)}</b></p>`}<label>Hours<select name="len">${[1,2,3,4].map(n=>`<option>${n}</option>`).join('')}</select></label></div><div class="staffbar"><button type="submit">Book ${DAYS[S.sDay]} ${fmtH(h)}</button><button type="button" class="ghost" data-cancel="1">Cancel</button><p class="msg" role="status"></p></div></form>`;
-    html+='</li>';
-  }
-  $('hours').innerHTML=html;
-  const f=$('hours').querySelector('form input');if(f)f.focus();
+function renderHours(){ // the booked shows: a presenter sees theirs, a manager sees all
+  const mgr=isMgr(),groups=[];
+  const list=(S.all||[]).filter(x=>mgr||x.mine).slice().sort((x,y)=>(x.date?1:0)-(y.date?1:0)||x.date.localeCompare(y.date)||x.day-y.day||x.hour-y.hour);
+  for(const x of list){const g=groups[groups.length-1];
+    if(g&&g.day===x.day&&g.date===x.date&&g.show===x.show&&g.host===x.host&&g.end===x.hour)g.end++;
+    else groups.push({day:x.day,date:x.date,start:x.hour,end:x.hour+1,show:x.show,host:x.host,mine:!!x.mine,by:x.bookedBy});}
+  $('hours').innerHTML=groups.map(g=>`<li class="${g.mine?'mine':''}"><span class="tm">${g.date?esc(niceDate(g.date)):'Every '+SHORT[g.day]}</span><span><b>${esc(g.show)}</b>${g.host?' with '+esc(g.host):''} · ${fmtH(g.start)}–${fmtH(g.end)}${g.date?'':' · weekly'}${mgr&&g.by?`<br><span class="note">booked by ${esc(g.by)}</span>`:''}</span><span class="acts"><button class="ghost" data-rel="${g.day}|${g.start}|${g.date}">Release</button></span></li>`).join('')
+    ||`<li class="empty">${mgr?'No shows booked yet.':'You have no shows booked yet.'}</li>`;
 }
 const isMgr=()=>!!(S.me&&S.me.role==='manager');
 function staffOn(on,me){
@@ -446,6 +457,7 @@ function staffOn(on,me){
     $('meAvatar').hidden=!m.avatar;if(m.avatar)$('meAvatar').src=m.avatar;
     $('swForm').closest('article').hidden=!mgr; // song of the week: managers only
     const L=S.live;$('swSong').value=L.sotwTitle||'';$('swArtist').value=L.sotwArtist||'';$('swNote').value=L.sotwNote||'';
+    $('pnForm').hidden=!m.id;if(m.id){$('pnIn').value=m.presenterName||m.name||'';$('pnWho').textContent='Signed in with Discord as @'+(m.username||m.name)+(m.displayName?' ('+m.displayName+')':'')+'. Every booking records this account.'}
     renderHours();renderStudio();renderReqs();
   }else document.title='BestHitsFM';
 }
@@ -453,10 +465,10 @@ function staffOn(on,me){
 async function load(){
   try{
     const d=await api('state');
-    S.live=d.live||{};S.slots={};for(const s of d.slots||[])S.slots[key([s.day,s.hour])]=s;S.reqs=d.requests||[];
+    S.live=d.live||{};S.all=d.slots||[];S.slots={};for(const s of S.all)if(!s.date||s.date===dateFor(s.day))S.slots[key([s.day,s.hour])]=s;S.reqs=d.requests||[];
     S.loaded=true;$('status').textContent='Live from the BestHitsFM studio.';
     renderHero();renderSched();renderReqs();
-    if(!$('staffTools').hidden&&S.bookAt===null)renderHours();
+    if(!$('staffTools').hidden)renderHours();
   }catch(e){$('status').textContent=S.loaded?'Lost touch with the studio. Retrying…':'The studio is not answering right now. Retrying…'}
 }
 
@@ -650,20 +662,45 @@ async function saveLive(body,out){
 $('swForm').addEventListener('submit',e=>{e.preventDefault();saveLive({sotwTitle:$('swSong').value.trim(),sotwArtist:$('swArtist').value.trim(),sotwNote:$('swNote').value.trim()},'swOut')});
 
 $('hours').addEventListener('click',async e=>{
-  const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.book){S.bookAt=+b.dataset.book;renderHours()}
-  else if(b.dataset.cancel){S.bookAt=null;renderHours()}
-  else if(b.dataset.rel){
-    b.disabled=true;
-    try{await api('staff/slots',{method:'DELETE',body:{day:S.sDay,hour:+b.dataset.rel}});$('hoursOut').textContent='Slot released.';await load()}
-    catch(err){$('hoursOut').textContent=err.message;b.disabled=false}
-  }
+  const b=e.target.closest('button[data-rel]');if(!b)return;
+  const [d,h,date]=b.dataset.rel.split('|');b.disabled=true;
+  try{await api('staff/slots',{method:'DELETE',body:{day:+d,hour:+h,date}});$('hoursOut').textContent='Show released.';await load()}
+  catch(err){$('hoursOut').textContent=err.message;b.disabled=false}
 });
-$('hours').addEventListener('submit',async e=>{
-  e.preventDefault();const f=e.target,out=f.querySelector('.msg'),btn=f.querySelector('button[type=submit]');
-  btn.disabled=true;out.textContent='Booking…';
-  try{await api('staff/slots',{method:'POST',body:{day:S.sDay,hour:+f.dataset.bf,len:+f.len.value,show:f.show.value.trim(),host:f.host?f.host.value.trim():''}});S.bookAt=null;$('hoursOut').textContent='Booked. It is on the public schedule now.';await load();renderHours()}
-  catch(err){out.textContent=err.message;btn.disabled=false}
+// Book a show: a pop-up asks for the date and time; the show repeats on that weekday every week.
+const dlg=$('bookDlg');
+$('bkHour').innerHTML=Array.from({length:24},(_,h)=>`<option value="${h}">${fmtH(h)}</option>`).join('');
+$('bookBtn').addEventListener('click',async()=>{
+  const m=S.me||{},mgr=isMgr(),pn=m.presenterName||m.name||'';
+  $('bkDate').min=$('bkDate').value=todayStr();$('bkWeekly').checked=false;
+  $('bkHour').value=String(Math.min(23,now().hour+1));$('bkShow').value='';$('bkOut').textContent='';
+  $('bkHostTxt').hidden=!!m.id;$('bkHost').required=!m.id;$('bkHostWrap').hidden=!(mgr&&m.id);
+  $('bkWho').textContent=m.id?`Booking as @${m.username||m.name}${pn?' · shows on the schedule as '+pn:''}`:'Booking with the staff key, so add the presenter name.';
+  $('bkShow').placeholder=m.id?pn+"'s Show":'';
+  if(mgr&&m.id){
+    $('bkHostSel').innerHTML=`<option value="">${esc(pn)} (me)</option>`;
+    try{const d=await api('staff/presenters');$('bkHostSel').innerHTML=`<option value="">${esc(pn)} (me)</option>`+d.presenters.filter(p=>p.id!==m.id).map(p=>`<option value="${esc(p.id)}">${esc(p.name)}${p.username?' (@'+esc(p.username)+')':''}</option>`).join('')}catch(_){}
+  }
+  dlg.showModal();
+});
+$('bkCancel').addEventListener('click',()=>dlg.close());
+const bkHint=()=>{const v=$('bkDate').value;$('bkOut').textContent=!v?'':$('bkWeekly').checked?'Every '+DAYS[dayOf(v)]+', starting '+niceDate(v)+'.':'Just once, on '+niceDate(v)+'.'};
+$('bkDate').addEventListener('change',bkHint);$('bkWeekly').addEventListener('change',bkHint);
+$('bookForm').addEventListener('submit',async e=>{
+  e.preventDefault();const v=$('bkDate').value,btn=e.target.querySelector('button[type=submit]');if(!v)return;
+  const weekly=$('bkWeekly').checked,day=dayOf(v);
+  btn.disabled=true;$('bkOut').textContent='Booking…';
+  try{
+    await api('staff/slots',{method:'POST',body:{date:v,weekly,hour:+$('bkHour').value,len:+$('bkLen').value,show:$('bkShow').value.trim(),host:$('bkHost').value.trim(),hostId:$('bkHostWrap').hidden?'':$('bkHostSel').value}});
+    dlg.close();$('hoursOut').textContent=(weekly?`Booked every ${DAYS[day]} at `:`Booked for ${niceDate(v)} at `)+fmtH(+$('bkHour').value)+'.';await load();renderHours()
+  }catch(err){$('bkOut').textContent=err.message}
+  btn.disabled=false;
+});
+// presenter name: what the schedule shows for your shows
+$('pnForm').addEventListener('submit',async e=>{
+  e.preventDefault();const pn=$('pnIn').value.trim();if(!pn)return;
+  try{const d=await api('staff/me',{method:'PUT',body:{presenterName:pn}});S.me.presenterName=d.presenterName;$('pnOut').textContent='Saved. Your shows now show as '+d.presenterName+'.';await load();renderHours()}
+  catch(err){$('pnOut').textContent=err.message}
 });
 $('queue').addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b)return;b.disabled=true;
