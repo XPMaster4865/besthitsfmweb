@@ -503,7 +503,7 @@ $('playBtn').addEventListener('click',async()=>{
 radio.addEventListener('error',()=>{if(radio.getAttribute('src')){playUI(false);$('playOut').textContent='The stream stopped. Press Listen live to reconnect.'}});
 $('vol').addEventListener('input',e=>{if(gain)gain.gain.value=+e.target.value;else radio.volume=+e.target.value});
 
-// Visualiser: a glowing sphere with lines that move to the music (bass at the top, treble at the bottom).
+// Visualiser: a glowing ring of wavy lines that moves to the music (bass at the top, treble at the bottom).
 const viz=$('viz'),vx=viz.getContext('2d'),NB=64,lv=new Float32Array(NB),still=matchMedia('(prefers-reduced-motion: reduce)');
 let actx=null,an=null,gain=null,fbuf=null,pulse=0,vizOn=true,vizRun=0;
 function audioGraph(){ // built on the first Listen live click (browsers only allow audio after a click)
@@ -536,29 +536,26 @@ function vizFrame(t){
     lv[i]+=(Math.max(.02,v)-lv[i])*.08;
   }
   const bass=(lv[0]+lv[1]+lv[2]+lv[3]+lv[4])/5;pulse+=(bass-pulse)*.35;
-  const M=Math.min(w,h),R=M*.2*(1+pulse*.22),L=M*.27;
+  const M=Math.min(w,h),R=M*.33*(1+pulse*.06),A=M*.14,K=28,P=180,TAU=Math.PI*2;
+  const val=p=>{ // smooth value at p (0–1 round the ring), mirrored so both sides match
+    p=((p%1)+1)%1;const x=(p<.5?p*2:(1-p)*2)*(NB-1),i=Math.floor(x),f=(1-Math.cos((x-i)*Math.PI))/2;
+    return lv[i]+(lv[Math.min(NB-1,i+1)]-lv[i])*f};
+  const ring=(f,amp,r0)=>{ // one wavy closed line; each layer is twisted a little so they fan out like a mesh
+    const tw=f*.09+s*.015;vx.beginPath();
+    for(let j=0;j<=P;j++){
+      const p=j/P,ang=p*TAU-Math.PI/2,r=r0+val(p+tw)*amp+Math.sin(ang*3+s*.8+f*2.5)*M*.008*(1+f);
+      j?vx.lineTo(cx+Math.cos(ang)*r,cy+Math.sin(ang)*r):vx.moveTo(cx+Math.cos(ang)*r,cy+Math.sin(ang)*r);
+    }
+    vx.closePath();vx.stroke()};
   vx.clearRect(0,0,w,h);
-  let g=vx.createRadialGradient(cx,cy,R*.7,cx,cy,R*2.3);
-  g.addColorStop(0,`rgba(177,77,255,${.22+pulse*.4})`);g.addColorStop(1,'rgba(177,77,255,0)');
+  const g=vx.createRadialGradient(cx,cy,R*.6,cx,cy,R*1.6);
+  g.addColorStop(0,'rgba(177,77,255,0)');g.addColorStop(.55,`rgba(255,79,216,${.12+pulse*.3})`);g.addColorStop(1,'rgba(177,77,255,0)');
   vx.fillStyle=g;vx.fillRect(0,0,w,h);
-  vx.lineCap='round';vx.lineWidth=Math.max(2,M*.011);
-  const n=NB*2;
-  for(let j=0;j<n;j++){
-    const v=lv[j<NB?j:n-1-j],ang=-Math.PI/2+(j+.5)/n*Math.PI*2,c=Math.cos(ang),sn=Math.sin(ang),r1=R+M*.03,r2=r1+3+v*L;
-    const lg=vx.createLinearGradient(cx+c*r1,cy+sn*r1,cx+c*r2,cy+sn*r2);
-    lg.addColorStop(0,'#8B2CFF');lg.addColorStop(1,'#FF4FD8');
-    vx.strokeStyle=lg;vx.beginPath();vx.moveTo(cx+c*r1,cy+sn*r1);vx.lineTo(cx+c*r2,cy+sn*r2);vx.stroke();
-  }
-  g=vx.createRadialGradient(cx-R*.35,cy-R*.4,R*.08,cx,cy,R);
-  g.addColorStop(0,'#FFC2F3');g.addColorStop(.35,'#E04BFF');g.addColorStop(.8,'#6A1FD1');g.addColorStop(1,'#2A0C55');
-  vx.save();vx.shadowColor='#B14DFF';vx.shadowBlur=18+pulse*45;vx.fillStyle=g;
-  vx.beginPath();vx.arc(cx,cy,R,0,Math.PI*2);vx.fill();vx.restore();
-  vx.save();vx.beginPath();vx.arc(cx,cy,R,0,Math.PI*2);vx.clip(); // spinning globe lines for a 3D look
-  vx.strokeStyle='rgba(255,255,255,.14)';vx.lineWidth=1;
-  for(let k=0;k<4;k++){const rx=Math.abs(Math.cos((s*.25+k/4)*Math.PI))*R;vx.beginPath();vx.ellipse(cx,cy,Math.max(.5,rx),R,0,0,Math.PI*2);vx.stroke()}
-  for(const y of[-.5,0,.5]){const rw=R*Math.sqrt(1-y*y);vx.beginPath();vx.ellipse(cx,cy+y*R,rw,rw*.22,0,0,Math.PI*2);vx.stroke()}
+  vx.save();vx.globalCompositeOperation='lighter';vx.lineWidth=1;
+  for(let k=0;k<K;k++){const f=k/(K-1);vx.strokeStyle=`hsla(${275+f*50},100%,${58+f*14}%,${.07+f*.13})`;ring(f,A*(.25+f*.85),R-(1-f)*M*.035)}
+  vx.shadowColor='#FF4FD8';vx.shadowBlur=14+pulse*36;vx.lineWidth=Math.max(2.5,M*.012);
+  vx.strokeStyle='#FF7BE5';ring(1,A*1.1,R);
   vx.restore();
-  vx.strokeStyle=`rgba(255,79,216,${.3+pulse*.6})`;vx.lineWidth=1.5;vx.beginPath();vx.arc(cx,cy,R+2,0,Math.PI*2);vx.stroke();
 }
 function vizLoop(t){vizRun=0;if(document.hidden||!vizOn)return;vizFrame(t);if(!still.matches)vizRun=requestAnimationFrame(vizLoop)}
 function vizKick(){if(!vizRun)vizRun=requestAnimationFrame(vizLoop)}

@@ -36,6 +36,9 @@ const cookie = (request, name) => {
 const setCookie = (name, value, maxAge) =>
   `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
 const randomId = () => [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('');
+// Discord accounts that always get full manager access, whatever their roles (more can be added in DISCORD_ADMIN_IDS, comma-separated).
+const ADMIN_IDS = ['1441881068478267492'];
+const isAdmin = (env, id) => !!id && [...ADMIN_IDS, ...String(env.DISCORD_ADMIN_IDS || '').split(',').map((s) => s.trim())].includes(String(id));
 const discordReady = (env) => !!(env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET && env.DISCORD_GUILD_ID);
 
 async function sessionUser(request, env) {
@@ -70,11 +73,18 @@ async function discordCallback(request, env, url) {
   const mem = await fetch(`https://discord.com/api/users/@me/guilds/${env.DISCORD_GUILD_ID}/member`, {
     headers: { authorization: `Bearer ${access_token}` },
   });
-  if (mem.status === 404) return fail('notmember');
-  if (!mem.ok) return fail('discord');
-  const m = await mem.json();
+  let m;
+  if (mem.ok) m = await mem.json();
+  else { // not in the server: only an admin may still sign in
+    if (mem.status !== 404) return fail('discord');
+    const me = await fetch('https://discord.com/api/users/@me', { headers: { authorization: `Bearer ${access_token}` } });
+    if (!me.ok) return fail('discord');
+    m = { user: await me.json(), roles: [] };
+    if (!isAdmin(env, m.user.id)) return fail('notmember');
+  }
   const roles = m.roles || [];
-  const role = env.DISCORD_MANAGER_ROLE && roles.includes(env.DISCORD_MANAGER_ROLE) ? 'manager'
+  const role = isAdmin(env, (m.user || {}).id) ? 'manager'
+    : env.DISCORD_MANAGER_ROLE && roles.includes(env.DISCORD_MANAGER_ROLE) ? 'manager'
     : env.DISCORD_PRESENTER_ROLE && roles.includes(env.DISCORD_PRESENTER_ROLE) ? 'presenter' : '';
   if (!role) return fail('notpresenter');
   const u = m.user || {};
