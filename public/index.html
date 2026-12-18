@@ -515,7 +515,7 @@ function audioGraph(){ // built on the first Listen live click (browsers only al
   try{
     actx=new (window.AudioContext||window.webkitAudioContext)();
     const src=actx.createMediaElementSource(radio);
-    an=actx.createAnalyser();an.fftSize=1024;an.smoothingTimeConstant=.7;
+    an=actx.createAnalyser();an.fftSize=1024;an.smoothingTimeConstant=.82;an.minDecibels=-80;an.maxDecibels=-14; // more headroom so loud songs don't max out every bar
     gain=actx.createGain();gain.gain.value=+$('vol').value;
     src.connect(an);an.connect(gain);gain.connect(actx.destination);
     radio.volume=1;fbuf=new Uint8Array(an.frequencyBinCount);
@@ -529,12 +529,12 @@ function vizFrame(){ // true while there is music to follow
     for(let i=0;i<NB;i++){
       const a=Math.floor(Math.pow(i/NB,1.8)*top),b=Math.max(a,Math.floor(Math.pow((i+1)/NB,1.8)*top));
       let m=0;for(let k=a;k<=b;k++)m=Math.max(m,fbuf[k]);
-      const v=Math.pow(m/255,1.3);if(v>.02)got=true;
-      lv[i]+=(v-lv[i])*(v>lv[i]?.6:.2);
+      const v=Math.min(1,Math.pow(m/255,1.5)*(1+i/NB*1.2));if(m>0)got=true; // lift the treble so the right side moves too
+      lv[i]+=(v-lv[i])*(v>lv[i]?.35:.1);
     }
   }
   viz.classList.toggle('real',got); // without music the bars go back to their own bounce
-  bars.forEach((el,i)=>{el.style.height=got?(6+lv[i]*94).toFixed(1)+'%':''});
+  bars.forEach((el,i)=>{el.style.height=got?(6+lv[i]*85).toFixed(1)+'%':''});
   return !!an&&!radio.paused;
 }
 function vizLoop(){vizRun=0;if(document.hidden||!vizOn)return;if(vizFrame()&&!still.matches)vizRun=requestAnimationFrame(vizLoop)}
