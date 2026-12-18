@@ -11,3 +11,6 @@ CREATE TABLE IF NOT EXISTS requests (id INTEGER PRIMARY KEY AUTOINCREMENT, song 
 -- type is 'song' (a song request) or 'shoutout' (a message read out on air)
 -- track_id is the AzuraCast song id when the listener picked it from the library; status 'queued' means it went into the AzuraCast queue
 CREATE INDEX IF NOT EXISTS requests_created ON requests (created_at DESC);
+CREATE TABLE IF NOT EXISTS logs (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', ip TEXT NOT NULL DEFAULT '', user_id TEXT NOT NULL DEFAULT '', username TEXT NOT NULL DEFAULT '', display_name TEXT NOT NULL DEFAULT '', role TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS logs_at ON logs (at DESC);
+-- logs: the activity log (Ownership and Tech Support only); entries older than 30 days are deleted automatically

@@ -126,7 +126,8 @@ details summary{cursor:pointer;color:var(--mute);font-weight:600;min-height:44px
 .seg label:has(input:focus-visible){outline:3px solid #E06BFF;outline-offset:2px}
 .staffbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .pn{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end;margin-top:24px;padding-top:18px;border-top:1px solid var(--line)}.pn .note,.pn .msg{grid-column:1/-1;margin:0}
-dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:22px;width:min(560px,92vw);box-shadow:0 0 40px #8B2CFF55}dialog::backdrop{background:#0B0614cc}dialog form{display:grid;gap:14px}dialog h3{margin:0}.tick{display:flex;gap:10px;align-items:center}.tick input{width:auto;min-height:0;accent-color:var(--btn);transform:scale(1.3)}
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:22px;width:min(560px,92vw);box-shadow:0 0 40px #8B2CFF55}dialog::backdrop{background:#0B0614cc}dialog form{display:grid;gap:14px}dialog h3{margin:0}
+.logwrap{overflow:auto;max-height:560px;margin-top:14px;border:1px solid var(--line);border-radius:12px}.log{width:100%;border-collapse:collapse;font-size:14px}.log th,.log td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}.log th{position:sticky;top:0;background:var(--panel);z-index:1}.log td:first-child,.log td:last-child{white-space:nowrap}.log td:nth-child(3){overflow-wrap:anywhere;min-width:200px}.tick{display:flex;gap:10px;align-items:center}.tick input{width:auto;min-height:0;accent-color:var(--btn);transform:scale(1.3)}
 .hours{list-style:none;margin:0;padding:0}
 .hours li{display:grid;grid-template-columns:6em minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
 .hours .tm{font-weight:700;white-space:nowrap}
@@ -301,12 +302,19 @@ footer .slogan{margin:0;font-size:20px}
 <div class="staffbar"><button type="submit">Book it</button><button type="button" class="ghost" id="bkCancel">Cancel</button><p class="msg" id="bkOut" role="status"></p></div>
 </form></dialog>
 </div></section>
+<section class="band" id="logBand" hidden style="padding-top:0"><div class="wrap card">
+<h2>Activity log</h2>
+<p class="note" style="margin-top:8px">Everything done on the site in the last 30 days: requests, shout-outs, sign-ins, bookings and staff changes. Only Ownership and Tech Support can see this.</p>
+<div class="staffbar" style="margin-top:14px"><input id="logQ" type="search" placeholder="Search the log…" aria-label="Search the log" style="max-width:320px"><button type="button" class="ghost" id="logRefresh">Refresh</button><p class="msg" id="logOut" role="status"></p></div>
+<div class="logwrap"><table class="log"><thead><tr><th>Date &amp; time</th><th>What</th><th>Details</th><th>Who</th><th>IP address</th></tr></thead><tbody id="logBody"></tbody></table></div>
+</div></section>
 </div>
 </main>
 
 <footer class="band"><div class="wrap">
 <p class="slogan">Your Music <span>•</span> Your Community <span>•</span> Your Station</p>
 <p class="note" id="status" style="color:#B9A8D6">Connecting to the studio…</p>
+<p class="note" style="color:#B9A8D6;width:100%;margin:0">To keep the station safe, we record IP addresses with requests, shout-outs and staff sign-ins for 30 days.</p>
 </div></footer>
 
 <script>
@@ -447,19 +455,35 @@ function renderHours(){ // the booked shows: a presenter sees theirs, a manager 
   $('hours').innerHTML=groups.map(g=>`<li class="${g.mine?'mine':''}"><span class="tm">${g.date?esc(niceDate(g.date)):'Every '+SHORT[g.day]}</span><span><b>${esc(g.show)}</b>${g.host?' with '+esc(g.host):''} · ${fmtH(g.start)}–${fmtH(g.end)}${g.date?'':' · weekly'}${mgr&&g.by?`<br><span class="note">booked by ${esc(g.by)}</span>`:''}</span><span class="acts"><button class="ghost" data-rel="${g.day}|${g.start}|${g.date}">Release</button></span></li>`).join('')
     ||`<li class="empty">${mgr?'No shows booked yet.':'You have no shows booked yet.'}</li>`;
 }
-const isMgr=()=>!!(S.me&&S.me.role==='manager');
+const isMgr=()=>!!(S.me&&['owner','tech','manager'].includes(S.me.role)); // everyone but presenters can do everything
+const ROLE={owner:'Ownership',tech:'Tech Support',manager:'Manager',presenter:'Presenter'};
+const isLogV=()=>!!(S.me&&(S.me.role==='owner'||S.me.role==='tech')); // only they can see the activity log
+async function loadLog(){
+  if(!isLogV())return;
+  try{const d=await api('staff/log');S.log=d.log||[];renderLog()}catch(e){$('logOut').textContent=e.message}
+}
+function renderLog(){
+  const q=$('logQ').value.trim().toLowerCase(),rows=(S.log||[]).filter(r=>!q||Object.values(r).join(' ').toLowerCase().includes(q));
+  const when=t=>new Date(t).toLocaleString('en-GB',{timeZone:TZ,day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  const who=r=>r.username||r.displayName?`<b>${esc(r.displayName||r.username)}</b>${r.username?'<br><span class="note">@'+esc(r.username)+'</span>':''}${r.role?'<br><span class="note">'+esc(ROLE[r.role]||r.role)+'</span>':''}`
+    :r.role?'Staff key':'<span class="note">Visitor</span>';
+  $('logBody').innerHTML=rows.map(r=>`<tr><td>${when(r.at)}</td><td><b>${esc(r.action)}</b></td><td>${esc(r.detail)}</td><td>${who(r)}</td><td>${esc(r.ip)}</td></tr>`).join('')
+    ||`<tr><td colspan="5">${q?'Nothing matches that search.':'Nothing logged yet.'}</td></tr>`;
+  $('logOut').textContent=rows.length+(rows.length===1?' entry':' entries');
+}
 function staffOn(on,me){
   S.me=on?me||S.me:null;
   $('signInBox').hidden=on;$('signedIn').hidden=!on;$('staffTools').hidden=!on;
   if(on){
     const m=S.me||{},mgr=isMgr();
-    $('meLine').innerHTML='Signed in as <b>'+esc(m.name||'staff')+'</b> · '+(mgr?'Manager':'Presenter');
+    $('meLine').innerHTML='Signed in as <b>'+esc(m.name||'staff')+'</b> · '+(ROLE[m.role]||'Presenter');
     $('meAvatar').hidden=!m.avatar;if(m.avatar)$('meAvatar').src=m.avatar;
     $('swForm').closest('article').hidden=!mgr; // song of the week: managers only
     const L=S.live;$('swSong').value=L.sotwTitle||'';$('swArtist').value=L.sotwArtist||'';$('swNote').value=L.sotwNote||'';
     $('pnForm').hidden=!m.id;if(m.id){$('pnIn').value=m.presenterName||m.name||'';$('pnWho').textContent='Signed in with Discord as @'+(m.username||m.name)+(m.displayName?' ('+m.displayName+')':'')+'. Every booking records this account.'}
+    $('logBand').hidden=!isLogV();if(isLogV())loadLog();
     renderHours();renderStudio();renderReqs();
-  }else document.title='BestHitsFM';
+  }else{document.title='BestHitsFM';$('logBand').hidden=true;S.log=[]}
 }
 
 async function load(){
@@ -481,6 +505,8 @@ function route(){
 addEventListener('hashchange',route);route();
 renderHero();renderSched();
 load();setInterval(load,15000);
+setInterval(()=>{if(!$('staff').hidden&&!$('logBand').hidden&&!document.hidden)loadLog()},60000); // keep the log fresh while it is open
+$('logQ').addEventListener('input',renderLog);$('logRefresh').addEventListener('click',loadLog);
 
 // ---------- studio: live now-playing and the stream ----------
 async function loadNP(){
@@ -646,7 +672,7 @@ $('reqForm').addEventListener('submit',async e=>{
 
 $('keyForm').addEventListener('submit',async e=>{
   e.preventDefault();S.staffKey=$('keyIn').value;
-  try{const d=await api('staff/check',{method:'POST'});try{sessionStorage.setItem('bhfm-staff',S.staffKey)}catch(_){}$('keyIn').value='';$('keyOut').textContent='';staffOn(true,d.user)}
+  try{const d=await api('staff/check',{method:'POST',body:{fresh:true}});try{sessionStorage.setItem('bhfm-staff',S.staffKey)}catch(_){}$('keyIn').value='';$('keyOut').textContent='';staffOn(true,d.user)}
   catch(err){S.staffKey='';$('keyOut').textContent=err.message}
 });
 $('signOut').addEventListener('click',async()=>{

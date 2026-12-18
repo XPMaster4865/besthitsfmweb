@@ -28,7 +28,7 @@ From then on, every push to the `main` branch updates the site automatically.
 
 ## Staff sign-in with Discord
 
-Presenters and managers sign in with Discord. Their role in the BestHitsFM Discord server decides what they see: presenters get the presenter screen, the request and shout-out queues, and can book or release their own shows; managers can also book for anyone, release any show and set the song of the week. The `STAFF_KEY` still works as a manager backup.
+Presenters and managers sign in with Discord. Their role in the BestHitsFM Discord server decides what they see: presenters get the presenter screen, the request and shout-out queues, and can book or release their own shows; managers can also book for anyone, release any show and set the song of the week. Ownership and Tech Support can do everything a manager can, and only they can see the activity log. The `STAFF_KEY` still works as a manager backup.
 
 1. In the [Discord Developer Portal](https://discord.com/developers/applications), open your app (the bot's app is fine) → **OAuth2**. Copy the **Client ID**, reset and copy the **Client Secret**, and under **Redirects** add `https://besthitsfmweb.pages.dev/api/auth/callback`.
 2. In Discord, turn on **Developer Mode** (User Settings → Advanced). Right-click your server → **Copy Server ID**. In Server Settings → Roles, right-click the presenter role and the manager role → **Copy Role ID**.
@@ -41,6 +41,9 @@ Presenters and managers sign in with Discord. Their role in the BestHitsFM Disco
 | `DISCORD_GUILD_ID` | Text | the Server ID |
 | `DISCORD_PRESENTER_ROLE` | Text | the presenter Role ID |
 | `DISCORD_MANAGER_ROLE` | Text | the manager Role ID |
+| `DISCORD_OWNER_IDS` | Text | Discord user ID(s) for Ownership, comma-separated |
+| `DISCORD_OWNER_ROLE` | Text | optional: an Ownership Role ID |
+| `DISCORD_TECH_ROLE` | Text | optional: a Tech Support Role ID |
 
 4. Redeploy once (Deployments → Retry deployment).
 

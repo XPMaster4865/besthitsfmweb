@@ -26,7 +26,9 @@ async function keyOk(request, env) {
 
 // ---------- Discord sign-in ----------
 // Staff sign in with Discord. Their roles in the station's Discord server decide what they see:
-// DISCORD_MANAGER_ROLE → manager (everything), DISCORD_PRESENTER_ROLE → presenter (their shows, requests, shout-outs).
+// Roles, highest first: Ownership and Tech Support (everything), manager (everything), presenter (their shows, requests, shout-outs).
+// Ownership / Tech Support come from the Discord accounts below or the DISCORD_OWNER_ROLE / DISCORD_TECH_ROLE server roles;
+// DISCORD_MANAGER_ROLE → manager, DISCORD_PRESENTER_ROLE → presenter.
 // The STAFF_KEY still works as a manager backup.
 const SESSION_DAYS = 7;
 const cookie = (request, name) => {
@@ -36,9 +38,17 @@ const cookie = (request, name) => {
 const setCookie = (name, value, maxAge) =>
   `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
 const randomId = () => [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('');
-// Discord accounts that always get full manager access, whatever their roles (more can be added in DISCORD_ADMIN_IDS, comma-separated).
-const ADMIN_IDS = ['1441881068478267492'];
-const isAdmin = (env, id) => !!id && [...ADMIN_IDS, ...String(env.DISCORD_ADMIN_IDS || '').split(',').map((s) => s.trim())].includes(String(id));
+// Discord accounts that always get full access, whatever their server roles (more can be added in Cloudflare, comma-separated).
+const OWNER_IDS = []; // the Ownership account is set in Cloudflare (DISCORD_OWNER_IDS) so it isn't published here
+const TECH_IDS = ['1441881068478267492'];
+const idIn = (list, extra, id) => !!id && [...list, ...String(extra || '').split(',').map((s) => s.trim())].includes(String(id));
+const isOwner = (env, id) => idIn(OWNER_IDS, env.DISCORD_OWNER_IDS, id);
+const isTech = (env, id) => idIn(TECH_IDS, env.DISCORD_TECH_IDS || env.DISCORD_ADMIN_IDS, id);
+const isAdmin = (env, id) => isOwner(env, id) || isTech(env, id);
+// every role except presenter can do everything
+const FULL = ['owner', 'tech', 'manager'];
+const isFull = (u) => !!u && FULL.includes(u.role);
+const ROLE_NAMES = { owner: 'Ownership', tech: 'Tech Support', manager: 'Manager', presenter: 'Presenter' };
 const discordReady = (env) => !!(env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET && env.DISCORD_GUILD_ID);
 
 async function sessionUser(request, env) {
@@ -59,8 +69,29 @@ async function whoIs(request, env) {
   return null;
 }
 
+// ---------- activity log ----------
+// Everything that happens on the site, with when, the IP address and the Discord account if there is one.
+// Only Ownership and Tech Support can read it; entries are deleted after LOG_DAYS.
+const LOG_DAYS = 30;
+const isLogViewer = (u) => !!u && (u.role === 'owner' || u.role === 'tech');
+async function logEvent(env, request, who, action, detail = '') {
+  try {
+    const now = Date.now();
+    await env.DB.batch([
+      env.DB.prepare('INSERT INTO logs (at, action, detail, ip, user_id, username, display_name, role) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(now, action, clean(detail, 300), request.headers.get('cf-connecting-ip') || '', String((who && who.id) || ''),
+          (who && who.username) || '', (who && (who.displayName || who.name)) || '', (who && who.role) || ''),
+      env.DB.prepare('DELETE FROM logs WHERE at < ?').bind(now - LOG_DAYS * 86400_000),
+    ]);
+  } catch { /* the log must never stop the site working */ }
+}
+
 async function discordCallback(request, env, url) {
-  const fail = (why) => Response.redirect(`${url.origin}/?signin=${encodeURIComponent(why)}#staff`, 302);
+  let who = null; // filled in once Discord tells us who it is
+  const fail = async (why) => {
+    await logEvent(env, request, who, 'Sign-in refused', { expired: 'sign-in took too long', discord: "Discord didn't answer", notmember: 'not in the Discord server', notpresenter: 'no staff role' }[why] || why);
+    return Response.redirect(`${url.origin}/?signin=${encodeURIComponent(why)}#staff`, 302);
+  };
   const code = url.searchParams.get('code') || '', state = url.searchParams.get('state') || '';
   if (!code || !state || state !== cookie(request, 'bhfm_state')) return fail('expired');
   const redirect = `${url.origin}/api/auth/callback`;
@@ -82,10 +113,14 @@ async function discordCallback(request, env, url) {
     const me = await fetch('https://discord.com/api/users/@me', { headers: { authorization: `Bearer ${access_token}` } });
     if (!me.ok) return fail('discord');
     m = { user: await me.json(), roles: [] };
+    who = { id: m.user.id, username: m.user.username, displayName: m.user.global_name || m.user.username };
     if (!isAdmin(env, m.user.id)) return fail('notmember');
   }
+  if (m.user) who = { id: m.user.id, username: m.user.username, displayName: m.nick || m.user.global_name || m.user.username };
   const roles = m.roles || [];
-  const role = isAdmin(env, (m.user || {}).id) ? 'manager'
+  const uid = (m.user || {}).id, has = (r) => !!r && roles.includes(r);
+  const role = isOwner(env, uid) || has(env.DISCORD_OWNER_ROLE) ? 'owner'
+    : isTech(env, uid) || has(env.DISCORD_TECH_ROLE) ? 'tech'
     : env.DISCORD_MANAGER_ROLE && roles.includes(env.DISCORD_MANAGER_ROLE) ? 'manager'
     : env.DISCORD_PRESENTER_ROLE && roles.includes(env.DISCORD_PRESENTER_ROLE) ? 'presenter' : '';
   if (!role) return fail('notpresenter');
@@ -104,6 +139,7 @@ async function discordCallback(request, env, url) {
     env.DB.prepare('INSERT INTO sessions (id, user_id, name, avatar, role, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
       .bind(await sha256(sid), String(u.id || ''), name, avatar, role, now + SESSION_DAYS * 86400_000),
   ]);
+  await logEvent(env, request, { ...who, role }, 'Signed in with Discord', ROLE_NAMES[role] || role);
   const h = new Headers({ location: `${url.origin}/#staff` });
   h.append('set-cookie', setCookie('bhfm_sess', sid, SESSION_DAYS * 86400));
   h.append('set-cookie', setCookie('bhfm_state', '', 0));
@@ -143,6 +179,7 @@ async function readBody(request) {
   try { return await request.json(); } catch { return {}; }
 }
 
+const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 // today's date at the station, as YYYY-MM-DD
 const stationToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date());
 
@@ -159,7 +196,7 @@ async function getState(env, me = null) {
   // Discord ids stay private: a signed-in presenter only learns which shows are theirs
   // (who booked it, by Discord username, is shown to managers only)
   const s = slots.results.map(({ host_id, booked_by, ...r }) => ({ ...r,
-    ...(meId && host_id === meId ? { mine: true } : {}), ...(me && me.role === 'manager' && booked_by ? { bookedBy: booked_by } : {}) }));
+    ...(meId && host_id === meId ? { mine: true } : {}), ...(isFull(me) && booked_by ? { bookedBy: booked_by } : {}) }));
   return { live: l, slots: s, requests: reqs.results };
 }
 
@@ -197,6 +234,8 @@ export async function onRequest({ request, env, params }) {
     }
     if (path === 'auth/logout' && method === 'POST') {
       const sid = cookie(request, 'bhfm_sess');
+      const u = sid ? await sessionUser(request, env) : null;
+      if (u) await logEvent(env, request, u, 'Signed out');
       if (sid) await env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(await sha256(sid)).run();
       return new Response(JSON.stringify({ ok: true }), { headers: { 'content-type': 'application/json', 'set-cookie': setCookie('bhfm_sess', '', 0) } });
     }
@@ -250,17 +289,32 @@ export async function onRequest({ request, env, params }) {
         .bind(type, song, artist, name, msg, status, Date.now(), ip, trackId).run();
       // keep the table small: only the newest 500 requests
       await env.DB.prepare('DELETE FROM requests WHERE id NOT IN (SELECT id FROM requests ORDER BY created_at DESC LIMIT 500)').run();
+      await logEvent(env, request, null, type === 'song' ? 'Song request' : 'Shout-out',
+        (type === 'song' ? `${song} – ${artist}${queued ? ' (queued in AzuraCast)' : ''}` : msg) + ` · from ${name}` + (type === 'song' && msg ? ` · "${msg}"` : ''));
       return json({ ok: true, queued, already }, 201);
     }
 
     // ---------- staff ----------
     if (path.startsWith('staff/')) {
       const me = await whoIs(request, env);
-      if (!me) return json({ error: request.headers.get('x-staff-key') ? 'Wrong staff key.' : 'Please sign in.' }, 401);
-      const isManager = me.role === 'manager';
+      if (!me) {
+        if (request.headers.get('x-staff-key')) { await logEvent(env, request, null, 'Wrong staff key'); return json({ error: 'Wrong staff key.' }, 401); }
+        return json({ error: 'Please sign in.' }, 401);
+      }
+      const isManager = isFull(me); // Ownership, Tech Support and managers
       const sub = path.slice(6);
 
-      if (sub === 'check' && method === 'POST') return json({ ok: true, user: me });
+      if (sub === 'check' && method === 'POST') {
+        if (!me.id && (await readBody(request)).fresh === true) await logEvent(env, request, me, 'Signed in with the staff key');
+        return json({ ok: true, user: me });
+      }
+
+      // the activity log: Ownership and Tech Support only
+      if (sub === 'log' && method === 'GET') {
+        if (!isLogViewer(me)) return json({ error: 'Only Ownership and Tech Support can see the log.' }, 403);
+        const { results } = await env.DB.prepare('SELECT at, action, detail, ip, username, display_name AS displayName, role FROM logs ORDER BY at DESC LIMIT 500').all();
+        return json({ log: results, days: LOG_DAYS });
+      }
 
       // your presenter name: what the schedule shows for your shows
       if (sub === 'me' && method === 'PUT') {
@@ -271,6 +325,7 @@ export async function onRequest({ request, env, params }) {
           env.DB.prepare('UPDATE presenters SET presenter_name = ?, updated_at = ? WHERE user_id = ?').bind(pn, Date.now(), me.id),
           env.DB.prepare('UPDATE slots SET host = ? WHERE host_id = ?').bind(pn, me.id), // your booked shows follow the new name
         ]);
+        await logEvent(env, request, me, 'Changed presenter name', `to ${pn}`);
         return json({ ok: true, presenterName: pn });
       }
 
@@ -292,6 +347,8 @@ export async function onRequest({ request, env, params }) {
           }
         }
         if (stmts.length) await env.DB.batch(stmts);
+        if ('sotwTitle' in b) await logEvent(env, request, me, 'Changed song of the week', `${clean(b.sotwTitle, 100)} – ${clean(b.sotwArtist, 100)}`);
+        else if (stmts.length) await logEvent(env, request, me, 'Changed what is on air', Object.keys(b).join(', '));
         return json({ ok: true });
       }
 
@@ -331,6 +388,7 @@ export async function onRequest({ request, env, params }) {
         } catch {
           return json({ error: 'Part of that time is already booked.' }, 409);
         }
+        await logEvent(env, request, me, 'Booked a show', `${show} with ${host} · ${weekly ? 'every ' + DAY_NAMES[day] + ' from ' + date : date} · ${String(hour).padStart(2, '0')}:00 for ${len} h`);
         return json({ ok: true }, 201);
       }
 
@@ -347,15 +405,22 @@ export async function onRequest({ request, env, params }) {
         while (same(byHour[lo - 1])) lo--;
         while (same(byHour[hi + 1])) hi++;
         await env.DB.prepare('DELETE FROM slots WHERE day = ? AND date = ? AND hour BETWEEN ? AND ?').bind(day, date, lo, hi).run();
+        await logEvent(env, request, me, 'Released a show', `${at.show} with ${at.host} · ${date || 'every ' + DAY_NAMES[day]} · ${String(lo).padStart(2, '0')}:00–${String(hi + 1).padStart(2, '0')}:00`);
         return json({ ok: true });
       }
 
       const m = sub.match(/^requests\/(\d+)$/);
+      const what = async () => { // a short description of the request, for the log
+        const r = m && await env.DB.prepare('SELECT type, song, artist, name, msg FROM requests WHERE id = ?').bind(Number(m[1])).first();
+        return !r ? '#' + m[1] : (r.type === 'song' ? `${r.song} – ${r.artist}` : `shout-out "${r.msg}"`) + ` · from ${r.name}`;
+      };
       if (m && method === 'PATCH') {
         await env.DB.prepare("UPDATE requests SET status = 'played' WHERE id = ?").bind(Number(m[1])).run();
+        await logEvent(env, request, me, 'Marked request played', await what());
         return json({ ok: true });
       }
       if (m && method === 'DELETE') {
+        await logEvent(env, request, me, 'Removed a request', await what());
         await env.DB.prepare('DELETE FROM requests WHERE id = ?').bind(Number(m[1])).run();
         return json({ ok: true });
       }
