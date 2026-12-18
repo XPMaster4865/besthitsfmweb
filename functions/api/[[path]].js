@@ -15,10 +15,10 @@ async function sha256(text) {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-async function keyOk(request, env) {
-  const key = request.headers.get('x-staff-key') || '';
-  if (!env.STAFF_KEY || !key) return false;
-  const [a, b] = await Promise.all([sha256(key), sha256(env.STAFF_KEY)]);
+async function keyOk(request, env, header = 'x-staff-key', secret = env.STAFF_KEY) {
+  const key = request.headers.get(header) || '';
+  if (!secret || !key) return false;
+  const [a, b] = await Promise.all([sha256(key), sha256(secret)]);
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
@@ -260,7 +260,11 @@ export async function onRequest({ request, env, params }) {
       if (type === 'song' && (!song || !artist)) return json({ error: 'Add the song and the artist.' }, 400);
       if (type === 'shoutout' && !msg) return json({ error: 'Write your shout-out.' }, 400);
       const ip = await sha256((request.headers.get('cf-connecting-ip') || 'unknown') + ':bhfm');
-      const recent = await env.DB.prepare('SELECT COUNT(*) AS n FROM requests WHERE ip = ? AND created_at > ?')
+      // the Discord bot sends requests for many people from one address, so it skips the once-a-minute limit
+      const bot = await keyOk(request, env, 'x-bot-key', env.BOT_KEY);
+      const dc = bot && b.discord && typeof b.discord === 'object'
+        ? { id: clean(b.discord.id, 30), username: clean(b.discord.username, 40), displayName: clean(b.discord.displayName, 60) } : null;
+      const recent = bot ? null : await env.DB.prepare('SELECT COUNT(*) AS n FROM requests WHERE ip = ? AND created_at > ?')
         .bind(ip, Date.now() - 60_000).first();
       if (recent && recent.n > 0) return json({ error: 'Thanks! Please wait a minute before sending another.' }, 429);
 
@@ -285,13 +289,14 @@ export async function onRequest({ request, env, params }) {
         }
       }
 
-      await env.DB.prepare('INSERT INTO requests (type, song, artist, name, msg, status, created_at, ip, track_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      const ins = await env.DB.prepare('INSERT INTO requests (type, song, artist, name, msg, status, created_at, ip, track_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .bind(type, song, artist, name, msg, status, Date.now(), ip, trackId).run();
+      const id = ins.meta && ins.meta.last_row_id;
       // keep the table small: only the newest 500 requests
       await env.DB.prepare('DELETE FROM requests WHERE id NOT IN (SELECT id FROM requests ORDER BY created_at DESC LIMIT 500)').run();
-      await logEvent(env, request, null, type === 'song' ? 'Song request' : 'Shout-out',
-        (type === 'song' ? `${song} – ${artist}${queued ? ' (queued in AzuraCast)' : ''}` : msg) + ` · from ${name}` + (type === 'song' && msg ? ` · "${msg}"` : ''));
-      return json({ ok: true, queued, already }, 201);
+      await logEvent(env, request, dc, type === 'song' ? 'Song request' : 'Shout-out',
+        (type === 'song' ? `${song} – ${artist}${queued ? ' (queued in AzuraCast)' : ''}` : msg) + ` · from ${name}` + (type === 'song' && msg ? ` · "${msg}"` : '') + (bot ? ' · via the Discord bot' : ''));
+      return json({ ok: true, id, queued, already }, 201);
     }
 
     // ---------- staff ----------

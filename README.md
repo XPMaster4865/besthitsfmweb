@@ -47,6 +47,10 @@ Presenters and managers sign in with Discord. Their role in the BestHitsFM Disco
 
 4. Redeploy once (Deployments → Retry deployment).
 
+## Discord bot requests
+
+The Discord bot sends song requests and shout-outs to `POST /api/requests` with the header `X-Bot-Key`. Add a **Secret** named `BOT_KEY` in Cloudflare (any long random value), put the same value in the bot's `.env`, and redeploy. With the key the bot skips the once-a-minute limit, and the activity log records the Discord user who sent it.
+
 ## Changing things
 
 - **Time zone:** schedule times use `Europe/London`. To change it, edit `const TZ` near the top of the script in `public/index.html`.
