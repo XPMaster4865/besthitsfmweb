@@ -40,8 +40,12 @@ a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,
 .slogan{font-family:'Permanent Marker',cursive;font-size:22px;margin-top:28px;color:#fff}.slogan span{color:#E06BFF}
 .deck{background:#160A28;border:1px solid #3A1F63;border-radius:18px;padding:clamp(18px,3vw,32px);box-shadow:0 0 40px #8B2CFF33}
 .lbl{font-size:14px;font-weight:700;color:#B9A8D6}
-.eq{height:240px;margin:6px 0 14px}
-.eq canvas{display:block;width:100%;height:100%}
+.eq{display:flex;align-items:flex-end;gap:5px;height:150px;margin:14px 0 18px}
+.eq span{flex:1;border-radius:4px 4px 0 0;background:linear-gradient(#FF4FD8,#8B2CFF);height:40%;animation:bounce 1.1s ease-in-out infinite alternate;animation-delay:var(--d);box-shadow:0 0 10px #B14DFF66}
+.eq.idle span{animation:none;height:8%}
+.eq.real span{animation:none}
+@keyframes bounce{0%{height:12%}100%{height:var(--h)}}
+@media (prefers-reduced-motion:reduce){.eq span{animation:none;height:var(--h)}}
 .song{font-size:clamp(26px,3.5vw,36px);font-weight:900;font-style:italic;line-height:1.1;color:#fff;overflow-wrap:anywhere}
 .artist{font-size:19px;color:#E9DDFF}
 .player{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:20px}
@@ -132,7 +136,7 @@ footer{background:#0B0614;color:#B9A8D6}
 footer .wrap{display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:center}
 footer .slogan{margin:0;font-size:20px}
 [hidden]{display:none!important}
-@media(max-width:760px){.hero .wrap{grid-template-columns:minmax(0,1fr)}.eq{height:200px}}
+@media(max-width:760px){.hero .wrap{grid-template-columns:minmax(0,1fr)}.eq{height:110px}}
 @media(max-width:600px){.sched li{grid-template-columns:minmax(0,1fr);gap:2px}.hours li{grid-template-columns:5em minmax(0,1fr)}.hours li>.acts{grid-column:1/-1}nav{margin-left:0}}
 </style>
 </head>
@@ -310,7 +314,7 @@ const key=id=>'d'+id[0]+'-h'+id[1];
 const S={live:{},slots:{},reqs:[],np:null,live$:false,day:now().day,sDay:now().day,bookAt:null,staffKey:'',loaded:false};
 try{S.staffKey=sessionStorage.getItem('bhfm-staff')||''}catch(_){}
 $('tzNote').textContent='Times are station time ('+TZ.replace('_',' ')+'). Hours with no show are BestHitsFM Non-Stop.';
-$('eq').innerHTML='<canvas id="viz"></canvas>';
+$('eq').innerHTML=Array.from({length:28},(_,i)=>`<span style="--d:${(-(i*0.37)%1.1).toFixed(2)}s;--h:${30+((i*53)%70)}%"></span>`).join('');
 
 async function api(path,opts={}){
   const headers={'content-type':'application/json'};
@@ -503,66 +507,42 @@ $('playBtn').addEventListener('click',async()=>{
 radio.addEventListener('error',()=>{if(radio.getAttribute('src')){playUI(false);$('playOut').textContent='The stream stopped. Press Listen live to reconnect.'}});
 $('vol').addEventListener('input',e=>{if(gain)gain.gain.value=+e.target.value;else radio.volume=+e.target.value});
 
-// Visualiser: a glowing ring of wavy lines that moves to the music (bass at the top, treble at the bottom).
-const viz=$('viz'),vx=viz.getContext('2d'),NB=64,lv=new Float32Array(NB),still=matchMedia('(prefers-reduced-motion: reduce)');
-let actx=null,an=null,gain=null,fbuf=null,pulse=0,vizOn=true,vizRun=0;
+// Visualiser: the bars move to the actual music while Listen live is on (bass on the left, treble on the right).
+const viz=$('eq'),bars=[...viz.children],NB=bars.length,lv=new Float32Array(NB),still=matchMedia('(prefers-reduced-motion: reduce)');
+let actx=null,an=null,gain=null,fbuf=null,vizOn=true,vizRun=0;
 function audioGraph(){ // built on the first Listen live click (browsers only allow audio after a click)
   if(actx)return;
   try{
     actx=new (window.AudioContext||window.webkitAudioContext)();
     const src=actx.createMediaElementSource(radio);
-    an=actx.createAnalyser();an.fftSize=1024;an.smoothingTimeConstant=.75;
+    an=actx.createAnalyser();an.fftSize=1024;an.smoothingTimeConstant=.7;
     gain=actx.createGain();gain.gain.value=+$('vol').value;
     src.connect(an);an.connect(gain);gain.connect(actx.destination);
     radio.volume=1;fbuf=new Uint8Array(an.frequencyBinCount);
   }catch(_){actx=an=gain=null}
 }
-function sizeViz(){const r=window.devicePixelRatio||1;viz.width=Math.max(1,viz.clientWidth*r);viz.height=Math.max(1,viz.clientHeight*r);vx.setTransform(r,0,0,r,0,0)}
-function vizFrame(t){
-  const w=viz.clientWidth,h=viz.clientHeight,cx=w/2,cy=h/2,s=t/1000,idle=$('eq').classList.contains('idle');
+function vizFrame(){ // true while there is music to follow
   let got=false;
   if(an&&!radio.paused){
     an.getByteFrequencyData(fbuf);
-    const top=fbuf.length*.6; // up to about 13 kHz, spread so the bass gets more lines
+    const top=fbuf.length*.6; // up to about 13 kHz, spread so the bass gets more bars
     for(let i=0;i<NB;i++){
       const a=Math.floor(Math.pow(i/NB,1.8)*top),b=Math.max(a,Math.floor(Math.pow((i+1)/NB,1.8)*top));
       let m=0;for(let k=a;k<=b;k++)m=Math.max(m,fbuf[k]);
-      const v=Math.pow(m/255,1.4);if(v>.02)got=true;
-      lv[i]+=(v-lv[i])*(v>lv[i]?.65:.2);
+      const v=Math.pow(m/255,1.3);if(v>.02)got=true;
+      lv[i]+=(v-lv[i])*(v>lv[i]?.6:.2);
     }
   }
-  if(!got)for(let i=0;i<NB;i++){ // no music yet: breathe gently
-    const v=idle?.03:.1+.07*Math.sin(s*2+i*.4)*Math.sin(s*1.2+i*.15);
-    lv[i]+=(Math.max(.02,v)-lv[i])*.08;
-  }
-  const bass=(lv[0]+lv[1]+lv[2]+lv[3]+lv[4])/5;pulse+=(bass-pulse)*.35;
-  const M=Math.min(w,h),R=M*.33*(1+pulse*.06),A=M*.14,K=28,P=180,TAU=Math.PI*2;
-  const val=p=>{ // smooth value at p (0–1 round the ring), mirrored so both sides match
-    p=((p%1)+1)%1;const x=(p<.5?p*2:(1-p)*2)*(NB-1),i=Math.floor(x),f=(1-Math.cos((x-i)*Math.PI))/2;
-    return lv[i]+(lv[Math.min(NB-1,i+1)]-lv[i])*f};
-  const ring=(f,amp,r0)=>{ // one wavy closed line; each layer is twisted a little so they fan out like a mesh
-    const tw=f*.09+s*.015;vx.beginPath();
-    for(let j=0;j<=P;j++){
-      const p=j/P,ang=p*TAU-Math.PI/2,r=r0+val(p+tw)*amp+Math.sin(ang*3+s*.8+f*2.5)*M*.008*(1+f);
-      j?vx.lineTo(cx+Math.cos(ang)*r,cy+Math.sin(ang)*r):vx.moveTo(cx+Math.cos(ang)*r,cy+Math.sin(ang)*r);
-    }
-    vx.closePath();vx.stroke()};
-  vx.clearRect(0,0,w,h);
-  const g=vx.createRadialGradient(cx,cy,R*.6,cx,cy,R*1.6);
-  g.addColorStop(0,'rgba(177,77,255,0)');g.addColorStop(.55,`rgba(255,79,216,${.12+pulse*.3})`);g.addColorStop(1,'rgba(177,77,255,0)');
-  vx.fillStyle=g;vx.fillRect(0,0,w,h);
-  vx.save();vx.globalCompositeOperation='lighter';vx.lineWidth=1;
-  for(let k=0;k<K;k++){const f=k/(K-1);vx.strokeStyle=`hsla(${275+f*50},100%,${58+f*14}%,${.07+f*.13})`;ring(f,A*(.25+f*.85),R-(1-f)*M*.035)}
-  vx.shadowColor='#FF4FD8';vx.shadowBlur=14+pulse*36;vx.lineWidth=Math.max(2.5,M*.012);
-  vx.strokeStyle='#FF7BE5';ring(1,A*1.1,R);
-  vx.restore();
+  viz.classList.toggle('real',got); // without music the bars go back to their own bounce
+  bars.forEach((el,i)=>{el.style.height=got?(6+lv[i]*94).toFixed(1)+'%':''});
+  return !!an&&!radio.paused;
 }
-function vizLoop(t){vizRun=0;if(document.hidden||!vizOn)return;vizFrame(t);if(!still.matches)vizRun=requestAnimationFrame(vizLoop)}
+function vizLoop(){vizRun=0;if(document.hidden||!vizOn)return;if(vizFrame()&&!still.matches)vizRun=requestAnimationFrame(vizLoop)}
 function vizKick(){if(!vizRun)vizRun=requestAnimationFrame(vizLoop)}
-new ResizeObserver(()=>{sizeViz();vizKick()}).observe(viz);
 new IntersectionObserver(e=>{vizOn=e[0].isIntersecting;vizKick()}).observe(viz);
 document.addEventListener('visibilitychange',vizKick);
 radio.addEventListener('play',vizKick);
+radio.addEventListener('pause',vizKick);
 
 $('djToggle').addEventListener('click',()=>{
   const open=$('djWrap').hidden;
